@@ -1,0 +1,65 @@
+# Regulatory DNA distribution shift
+
+## Data preparation
+
+| File | Context | Activity column | Sequences | Length |
+| --- | --- | --- | --- | --- |
+| `tumor_neuron.csv` | SK-N-SH | `sknsh_mean` | 2,000 | 200 bp |
+| `nontumor_neuron.csv` | WTC11-NGN2 neurons | `log2_rna_dna` | 2,000 | 270 bp |
+
+Original releases: [Gosai et al.](https://zenodo.org/records/10698014) and
+[Kosicki et al.](https://doi.org/10.5281/zenodo.15353561).
+The tumor input uses `human_enhancers/01_data_processing/data.csv` from the
+[regLM processed release](https://zenodo.org/records/12668907).
+
+For each dataset independently:
+
+1. Pool available splits and retain the top 10% by activity.
+2. Sample 2,000 sequences without replacement using seed 42.
+3. Export one column, `sequence`.
+
+Both CSVs contain unique, nonempty A/C/G/T sequences. Original activity values
+and extraction code are not included.
+
+## DNA sequence features
+
+Six feature columns; `A`, `C`, `G`, `T` are base counts and `L` is sequence length.
+
+| Type | Column | Definition |
+| --- | --- | --- |
+| Scalar | `gc_content` | `(G + C) / L` |
+| Scalar | `at_skew` | `(A - T) / (A + T)` |
+| Scalar | `gc_skew` | `(G - C) / (G + C)` |
+| Scalar | `poly_a_length` | Longest consecutive A-run in bp; 0 if absent |
+| Low-dimensional | `motif_composition` | JSON array of **5** shared NMF factor proportions |
+| High-dimensional | `kmer_composition` | JSON array of **256** overlapping 4-mer frequencies, `count / (L - 3)` |
+
+Motifs use [Polygraph's FIMO approach](https://github.com/Genentech/polygraph/blob/main/src/polygraph/motifs.py):
+JASPAR 2026 CORE vertebrate motifs, both strands, uniform background, p ≤ 0.001.
+One shared five-factor NMF fits motif matches per 100 bp across both datasets
+(seed 42). Factor scaling preserves reconstruction before conversion to proportions.
+
+Arrays use factor 1–5 and lexicographic 4-mer order (`AAAA`, `AAAC`, …, `TTTT`).
+Skews and k-mers use the supplied orientation. Undefined skews are blank;
+undefined compositions contain JSON `null` values.
+
+Sequence length still affects variability and opportunities for long A-runs;
+these features do not eliminate length differences between datasets.
+
+## Run
+
+Use Python 3.11:
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest -v test_extract_features.py
+.venv/bin/python extract_features.py
+```
+
+Outputs are `tumor_neuron_with_features.csv` and
+`nontumor_neuron_with_features.csv`: original sequences/order, `sequence_id`,
+`sequence_length`, and six feature columns. No `dataset` column.
+
+`feature_details/` contains motif counts, weights, loadings, names, and metadata
+with settings, checksums, and array ordering. `resources/` contains the motif catalog.

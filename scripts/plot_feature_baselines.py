@@ -155,7 +155,7 @@ def plot_kmer(frames):
 
     fig, ax = plt.subplots(figsize=(9, 6.7))
     fig.subplots_adjust(left=0.12, right=0.96, bottom=0.13, top=0.77)
-    fig.suptitle("K-mer composition · shared UMAP", x=0.12, y=0.96,
+    fig.suptitle("K-mer composition", x=0.12, y=0.96,
                  ha="left", fontsize=24, fontweight="bold")
     colors = np.concatenate([
         np.tile(to_rgba(color), (len(frame), 1)) for frame, color in zip(frames, COLORS)

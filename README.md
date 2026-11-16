@@ -1,6 +1,6 @@
 # Regulatory DNA distribution shift
 
-`scripts/` contains feature extraction and tests. `data/` contains input and
+`scripts/` contains feature extraction, plotting, and tests. `data/` contains input and
 feature CSVs, with supporting results in `feature_details/` and motifs in `resources/`.
 
 ## Data preparation
@@ -37,14 +37,14 @@ Six feature columns; `A`, `C`, `G`, `T` are base counts and `L` is sequence leng
 | Low-dimensional | `motif_composition` | JSON array of **5** shared NMF factor proportions |
 | High-dimensional | `kmer_composition` | JSON array of **256** overlapping 4-mer frequencies, `count / (L - 3)` |
 
-Motifs use [Polygraph's FIMO approach](https://github.com/Genentech/polygraph/blob/main/src/polygraph/motifs.py):
+Motifs use FIMO:
 JASPAR 2026 CORE vertebrate motifs, both strands, uniform background, p ≤ 0.001.
 One shared five-factor NMF fits motif matches per 100 bp across both datasets
 (seed 42). Factor scaling preserves reconstruction before conversion to proportions.
 
 Arrays use factor 1–5 and lexicographic 4-mer order (`AAAA`, `AAAC`, …, `TTTT`).
 Skews and k-mers use the supplied orientation. Undefined skews are blank;
-undefined compositions contain JSON `null` values.
+undefined motif proportions are JSON `null`.
 
 Sequence length still affects variability and opportunities for long A-runs;
 these features do not eliminate length differences between datasets.
@@ -82,3 +82,13 @@ with settings, checksums, and array ordering. `data/resources/` contains the mot
 
 Saves six PNGs to `figures/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
 Use `--feature gc_content` to plot a single feature.
+
+### Combined-feature plots
+
+```bash
+.venv/bin/python scripts/plot_feature_shift.py
+```
+
+Saves five PNGs and `figures/feature_shift.html` with an overlay/side-by-side toggle:
+one three-scalar plot and four k-mer/scalar plots using `data/kmer_umap.csv`.
+Shared bins use pooled tertiles rounded to 0.001; poly-A uses ≤3, 4–5, and ≥6 bp.

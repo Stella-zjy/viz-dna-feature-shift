@@ -1,5 +1,8 @@
 # Regulatory DNA distribution shift
 
+`scripts/` contains feature extraction and tests. `data/` contains input and
+feature CSVs, with supporting results in `feature_details/` and motifs in `resources/`.
+
 ## Data preparation
 
 | File | Context | Activity column | Sequences | Length |
@@ -53,13 +56,13 @@ Use Python 3.11:
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest -v test_extract_features.py
-.venv/bin/python extract_features.py
+.venv/bin/python -m unittest discover -s scripts -v
+.venv/bin/python scripts/extract_features.py
 ```
 
-Outputs are `tumor_neuron_with_features.csv` and
+Outputs in `data/` are `tumor_neuron_with_features.csv` and
 `nontumor_neuron_with_features.csv`: original sequences/order, `sequence_id`,
 `sequence_length`, and six feature columns. No `dataset` column.
 
-`feature_details/` contains motif counts, weights, loadings, names, and metadata
-with settings, checksums, and array ordering. `resources/` contains the motif catalog.
+`data/feature_details/` contains motif counts, weights, loadings, names, and metadata
+with settings, checksums, and array ordering. `data/resources/` contains the motif catalog.

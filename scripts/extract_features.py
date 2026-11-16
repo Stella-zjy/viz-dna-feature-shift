@@ -18,9 +18,10 @@ from sklearn.decomposition import NMF
 from sklearn.exceptions import ConvergenceWarning
 from threadpoolctl import threadpool_limits
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "data"
 DATASETS = ("tumor_neuron", "nontumor_neuron")
-MOTIF_FILE = ROOT / "resources/JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt"
+MOTIF_FILE = DATA_DIR / "resources/JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt"
 MOTIF_URL = (
     "https://jaspar.elixir.no/download/data/2026/CORE/"
     "JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt"
@@ -107,7 +108,7 @@ def sha256(path):
 def main():
     frames = []
     for dataset in DATASETS:
-        frame = pd.read_csv(ROOT / f"{dataset}.csv")
+        frame = pd.read_csv(DATA_DIR / f"{dataset}.csv")
         if list(frame.columns) != ["sequence"] or not frame.sequence.str.fullmatch(
             r"[ACGT]{4,}", na=False
         ).all():
@@ -144,9 +145,9 @@ def main():
 
     for dataset in DATASETS:
         subset = result[result.dataset == dataset].drop(columns="dataset")
-        subset.to_csv(ROOT / f"{dataset}_with_features.csv", index=False)
+        subset.to_csv(DATA_DIR / f"{dataset}_with_features.csv", index=False)
 
-    output = ROOT / "feature_details"
+    output = DATA_DIR / "feature_details"
     output.mkdir(exist_ok=True)
     ids = pd.Index(data.sequence_id, name="sequence_id")
     pd.DataFrame(counts, index=ids, columns=motif_ids).to_csv(
@@ -169,7 +170,7 @@ def main():
         np.linalg.norm(densities - reconstruction) / np.linalg.norm(densities)
     )
     metadata = {
-        "inputs_sha256": {f"{d}.csv": sha256(ROOT / f"{d}.csv") for d in DATASETS},
+        "inputs_sha256": {f"{d}.csv": sha256(DATA_DIR / f"{d}.csv") for d in DATASETS},
         "script_sha256": sha256(Path(__file__)),
         "motif_source": MOTIF_URL, "motif_file_sha256": sha256(MOTIF_FILE),
         "motif_count": len(motifs), "motif_pvalue_threshold": 0.001,

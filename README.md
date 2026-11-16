@@ -51,12 +51,19 @@ these features do not eliminate length differences between datasets.
 
 ## Run
 
-Use Python 3.11:
+Use Python 3.11; run commands from the repository root.
+
+### Setup
 
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover -s scripts -v
+```
+
+### Feature calculation
+
+```bash
 .venv/bin/python scripts/extract_features.py
 ```
 
@@ -66,3 +73,12 @@ Outputs in `data/` are `tumor_neuron_with_features.csv` and
 
 `data/feature_details/` contains motif counts, weights, loadings, names, and metadata
 with settings, checksums, and array ordering. `data/resources/` contains the motif catalog.
+
+### Per-feature plots
+
+```bash
+.venv/bin/python scripts/plot_feature_baselines.py
+```
+
+Saves six PNGs to `figures/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
+Use `--feature gc_content` to plot a single feature.

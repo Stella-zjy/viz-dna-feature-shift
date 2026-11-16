@@ -18,8 +18,7 @@ from sklearn.decomposition import NMF
 from sklearn.exceptions import ConvergenceWarning
 from threadpoolctl import threadpool_limits
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
+DATA_DIR = Path("data")
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 MOTIF_FILE = DATA_DIR / "resources/JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt"
 MOTIF_URL = (

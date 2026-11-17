@@ -10,12 +10,14 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator, PercentFormatter
 import numpy as np
 import pandas as pd
+from scipy.cluster.hierarchy import dendrogram, linkage
 
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 LABELS = ("Tumor", "Nontumor")
 SCALARS = ("gc_content", "at_skew", "gc_skew", "poly_a_length")
 TITLES = ("GC content", "AT skew", "GC skew", "Longest poly-A run (bp)")
 COLORS = ("#DBA024", "#E65A20", "#9C273D", "#37AAA0", "#2D7BC3", "#41348C")
+MOTIF_COLORS = ("#614124", "#CC704B", "#E8C07D", "#9FC088", "#657B8A")
 ALPHA = 0.5
 MARKER_RADIUS = 1.8  # CSS pixels; PNG marker diameter is converted to points.
 OUTPUT = Path("figures/joint")
@@ -24,7 +26,7 @@ OUTPUT = Path("figures/joint")
 def load_data():
     frames = [
         pd.read_csv(Path("data") / f"{name}_with_features.csv",
-                    usecols=["sequence_id", *SCALARS]).assign(dataset=group)
+                    usecols=["sequence_id", *SCALARS, "motif_composition"]).assign(dataset=group)
         for group, name in enumerate(DATASETS)
     ]
     data = pd.concat(frames, ignore_index=True)
@@ -32,7 +34,18 @@ def load_data():
     if (not data.sequence_id.is_unique or not coordinates.sequence_id.is_unique
             or set(data.sequence_id) != set(coordinates.sequence_id)):
         raise ValueError("UMAP coordinates must match the feature CSV sequence IDs exactly.")
-    return data.merge(coordinates, on="sequence_id", validate="one_to_one", sort=False)
+    data = data.merge(coordinates, on="sequence_id", validate="one_to_one", sort=False)
+    data["motif_composition"] = data.motif_composition.map(json.loads)
+    motifs = np.array(data.motif_composition.tolist(), dtype=float)
+    if (motifs.shape != (len(data), 5) or not np.isfinite(motifs).all()
+            or (motifs < 0).any() or not np.allclose(motifs.sum(axis=1), 1)):
+        raise ValueError("Linked plots require five finite motif proportions per sequence.")
+    # Preserve the baseline plot's pooled Ward ordering when filtering sequences.
+    weights = pd.read_csv("data/feature_details/motif_weights.csv", index_col="sequence_id")
+    order = dendrogram(linkage(weights.loc[data.sequence_id].to_numpy(), "ward"),
+                       no_plot=True)["leaves"]
+    data["motif_rank"] = np.argsort(order)
+    return data
 
 
 def bin_definition(values, feature):
@@ -122,10 +135,12 @@ def main():
     })
     for plot in plots:
         save_png(data, plot)
-    columns = ["sequence_id", "dataset", *SCALARS, "umap_1", "umap_2"]
+    columns = ["sequence_id", "dataset", *SCALARS, "umap_1", "umap_2",
+               "motif_composition", "motif_rank"]
     order = np.random.default_rng(42).permutation(len(data))
     payload = {"columns": columns, "rows": data.iloc[order][columns].values.tolist(),
-               "plots": plots, "colors": COLORS, "alpha": ALPHA, "radius": MARKER_RADIUS}
+               "plots": plots, "colors": COLORS, "motifColors": MOTIF_COLORS,
+               "alpha": ALPHA, "radius": MARKER_RADIUS}
     template = Path("scripts/feature_shift_template.html").read_text()
     html = template.replace("__PLOT_DATA__", json.dumps(payload, separators=(",", ":"),
                                                        allow_nan=False).replace("<", "\\u003c"))

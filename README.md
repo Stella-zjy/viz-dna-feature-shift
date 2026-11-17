@@ -92,3 +92,7 @@ Use `--feature gc_content` to plot a single feature.
 Saves five PNGs and `feature_shift.html` to `figures/joint/`, with an overlay/side-by-side toggle:
 one three-scalar plot and four k-mer/scalar plots using `data/kmer_umap.csv`.
 Shared bins use pooled tertiles rounded to 0.001; poly-A uses ≤3, 4–5, and ≥6 bp.
+
+Open `figures/joint/feature_shift.html` in a browser; it works offline with both datasets embedded.
+Motif means and per-sequence bars show all sequences by default. Drag an X band, Y band,
+or box to filter both datasets; **All sequences** resets the selection. Sequence ordering stays fixed.

@@ -8,6 +8,8 @@
   :root {font-family:Arial,sans-serif;color:#202B38;background:#fff;color-scheme:light;font-size:16px}
   body {margin:24px auto;padding:0 20px;max-width:1200px}
   h1 {font-size:24px;margin:0 0 24px}
+  h2 {font-size:20px;margin:0 0 18px}
+  h3 {font-size:18px;margin:0 0 12px}
   .controls {display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin-bottom:20px}
   label {display:flex;align-items:center;gap:10px}
   select,button {font:inherit;padding:10px 14px;border:1px solid #B5BCC5;border-radius:6px;background:#fff;color:inherit}
@@ -15,7 +17,7 @@
   button {cursor:pointer}
   button[aria-pressed="true"] {background:#202B38;color:#fff;border-color:#202B38}
   .layout {display:flex;gap:6px}
-  .plot {width:100%;display:block}
+  .plot {width:100%;display:block;touch-action:none;user-select:none;cursor:crosshair}
   .plot text {font:14px Arial,sans-serif;fill:#202B38}
   .plot .label {font-size:16px}
   .plot .panel-title {font-size:18px;font-weight:bold}
@@ -26,6 +28,33 @@
   .legend .row-label {text-align:left;font-size:16px;font-weight:bold}
   .swatch {display:inline-block;width:14px;height:14px;border-radius:50%}
   #color-label {max-width:840px;margin:20px auto 0;font-weight:bold}
+  .workspace {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(380px,1fr);gap:28px;align-items:start}
+  .scatter-panel {position:sticky;top:20px;min-width:0}
+  .motif-panel {min-width:0}
+  .card {border:1px solid #DCE1E6;border-radius:10px;padding:20px;min-width:0}
+  .motif-legend {display:flex;flex-wrap:wrap;gap:12px 18px;margin:0 0 24px;font-size:14px}
+  .motif-legend i {display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px}
+  .mean-bar {display:flex;height:40px;background:#F1F3F5;margin-top:8px}
+  .mean-bar span {display:block}
+  .mean-row {margin:18px 0}
+  .percent-axis {display:flex;justify-content:space-between;font-size:14px;margin-top:8px}
+  table {width:100%;border-collapse:collapse;font-size:14px;margin-top:24px}
+  th,td {padding:10px 3px;text-align:right;border-bottom:1px solid #E7EBEF}
+  th:first-child {text-align:left}
+  .sequence-heading {margin:24px 0 14px}
+  .sequence-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .sequence-grid .card {padding:14px}
+  .sequence-grid h2 {font-size:18px;margin-bottom:8px}
+  .sequence-grid h3 {font-size:14px;font-weight:normal}
+  .sequence-plot {display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px}
+  .proportion-axis {display:flex;flex-direction:column;justify-content:space-between;font-size:14px;text-align:right}
+  canvas {display:block;width:100%;height:180px}
+  .sequence-axis {margin-left:50px}
+  .axis-title {text-align:center;margin-top:10px}
+  #selection-summary {margin:0 0 20px;line-height:1.5}
+  .brush {fill:#202B38;fill-opacity:.07;stroke:#202B38;stroke-width:1.5;pointer-events:none}
+  @media(max-width:900px){.workspace{grid-template-columns:1fr}.scatter-panel{position:static}}
+  @media(max-width:660px){.card{padding:14px}}
   @media(max-width:600px){body{margin-top:16px;padding:0 12px}label{display:grid;width:100%}.legend{gap:12px 4px}.legend .row-label{font-size:14px}}
 </style>
 </head>
@@ -37,17 +66,40 @@
     <button type="button" data-layout="overlay" aria-pressed="true">Overlay</button>
     <button type="button" data-layout="split" aria-pressed="false">Side-by-side</button>
   </div>
-  <span>Alpha 0.5</span>
+  <div class="layout" role="group" aria-label="Selection mode">
+    <button type="button" data-mode="x" aria-pressed="true">X band</button>
+    <button type="button" data-mode="y" aria-pressed="false">Y band</button>
+    <button type="button" data-mode="box" aria-pressed="false">Box</button>
+  </div>
+  <button type="button" id="reset">All sequences</button>
 </div>
+<p>Drag within a plot to select sequences from both datasets.</p>
+<p id="selection-summary" role="status"></p>
+<div class="workspace" id="workspace">
+<section class="scatter-panel">
 <svg class="plot" id="plot" role="img" aria-labelledby="title plot-description">
   <desc id="plot-description">All 4,000 sequences. Warm colors represent tumor; cool colors represent nontumor. Three bins use the same boundaries for both datasets.</desc>
-  <g id="axes"></g><g id="points"></g>
+  <g id="axes"></g><g id="points"></g><g id="brushes"></g>
 </svg>
 <div id="color-label"></div>
 <div class="legend" aria-label="Scalar color bins">
   <span></span><span data-bin="0"></span><span data-bin="1"></span><span data-bin="2"></span>
   <span class="row-label">Tumor</span><span><i class="swatch" data-swatch="0"></i></span><span><i class="swatch" data-swatch="1"></i></span><span><i class="swatch" data-swatch="2"></i></span>
   <span class="row-label">Nontumor</span><span><i class="swatch" data-swatch="3"></i></span><span><i class="swatch" data-swatch="4"></i></span><span><i class="swatch" data-swatch="5"></i></span>
+</div>
+</section>
+<div class="motif-panel">
+<section class="card" aria-labelledby="motif-title">
+  <h2 id="motif-title">Selected motif composition</h2>
+  <div class="motif-legend" id="motif-legend"></div>
+  <h3>Mean composition</h3>
+  <div id="means"></div>
+  <div class="percent-axis"><span>0%</span><span>50%</span><span>100%</span></div>
+  <table aria-label="Mean motif proportions"><thead><tr><th>Dataset</th><th>F1</th><th>F2</th><th>F3</th><th>F4</th><th>F5</th></tr></thead><tbody id="mean-values"></tbody></table>
+</section>
+<h2 class="sequence-heading">Per-sequence composition</h2>
+<div class="sequence-grid" id="sequences"></div>
+</div>
 </div>
 <script type="application/json" id="plot-data">__PLOT_DATA__</script>
 <script>
@@ -56,12 +108,79 @@
   const index=Object.fromEntries(data.columns.map((name,i)=>[name,i]));
   const select=document.getElementById('plot-select'),svg=document.getElementById('plot');
   const axes=document.getElementById('axes'),points=document.getElementById('points');
-  let selected=data.plots[0],layout='overlay';
+  let selected=data.plots[0],layout='overlay',mode='x',bounds=null,drag=null,positions=[];
   const names=['Tumor','Nontumor'],ns='http://www.w3.org/2000/svg';
   function node(tag,attrs={},text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;return n;}
   data.plots.forEach(plot=>{const o=document.createElement('option');o.value=plot.id;o.textContent=plot.title;select.append(o);});
   const circles=data.rows.map(()=>{const c=node('circle',{r:data.radius,'fill-opacity':data.alpha});c.append(node('title'));points.append(c);return c;});
   document.querySelectorAll('[data-swatch]').forEach(n=>{n.style.backgroundColor=data.colors[+n.dataset.swatch];n.style.opacity=data.alpha;});
+  data.motifColors.forEach((color,i)=>{
+    const item=document.createElement('span'),swatch=document.createElement('i');
+    swatch.style.backgroundColor=color;item.append(swatch,`Factor ${i+1}`);
+    document.getElementById('motif-legend').append(item);
+  });
+  const motifPanels=names.map(name=>{
+    const panel=document.createElement('section');panel.className='card';
+    panel.innerHTML='<h2></h2><h3>Per-sequence composition</h3><div class="sequence-plot"><div class="proportion-axis"><span>100%</span><span>0%</span></div><canvas role="img"></canvas></div><div class="sequence-axis"><div class="percent-axis"><span class="first"></span><span class="last"></span></div><div class="axis-title">Sequence index</div></div>';
+    document.getElementById('sequences').append(panel);
+    return {panel,name,canvas:panel.querySelector('canvas')};
+  });
+  const motifOrder=[...data.rows].sort((a,b)=>a[index.motif_rank]-b[index.motif_rank]);
+  function isSelected(row){
+    const x=row[index[selected.x]],y=row[index[selected.y]];
+    return !bounds||(x>=bounds[0]&&x<=bounds[1]&&y>=bounds[2]&&y<=bounds[3]);
+  }
+  function drawMotifs(){
+    const groups=[[],[]];
+    motifOrder.forEach(row=>{if(isSelected(row))groups[row[index.dataset]].push(row);});
+    const means=document.getElementById('means'),values=document.getElementById('mean-values');
+    means.replaceChildren();values.replaceChildren();
+    groups.forEach((rows,group)=>{
+      const mean=rows.length?Array.from({length:5},(_,j)=>rows.reduce((sum,r)=>sum+r[index.motif_composition][j],0)/rows.length):null;
+      const row=document.createElement('div');row.className='mean-row';
+      const label=document.createElement('strong');label.textContent=`${names[group]} · ${rows.length.toLocaleString()} sequences`;
+      const bar=document.createElement('div');bar.className='mean-bar';
+      if(mean)mean.forEach((v,j)=>{
+        const part=document.createElement('span');part.style.width=`${v*100}%`;part.style.backgroundColor=data.motifColors[j];
+        part.title=`Factor ${j+1}: ${(v*100).toFixed(1)}%`;bar.append(part);
+      });
+      else bar.textContent='No sequences selected';
+      row.append(label,bar);means.append(row);
+      const tr=document.createElement('tr'),th=document.createElement('th');th.scope='row';th.textContent=names[group];tr.append(th);
+      for(let j=0;j<5;j++){const td=document.createElement('td');td.textContent=mean?`${(mean[j]*100).toFixed(1)}%`:'—';tr.append(td);}
+      values.append(tr);
+      const {panel,canvas}=motifPanels[group],ratio=window.devicePixelRatio||1;
+      panel.querySelector('h2').textContent=names[group];
+      panel.querySelector('h3').textContent=`${rows.length.toLocaleString()} sequences`;
+      panel.querySelector('.first').textContent=rows.length?'1':'';
+      panel.querySelector('.last').textContent=rows.length>1?rows.length.toLocaleString():'';
+      canvas.width=Math.round(canvas.clientWidth*ratio);canvas.height=Math.round(canvas.clientHeight*ratio);
+      const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+      rows.forEach((r,i)=>{
+        const x=Math.round(i*w/rows.length),right=Math.round((i+1)*w/rows.length);let bottom=h;
+        r[index.motif_composition].forEach((v,j)=>{
+          const top=bottom-v*h;ctx.fillStyle=data.motifColors[j];
+          ctx.fillRect(x,Math.round(top),right-x,Math.round(bottom)-Math.round(top));bottom=top;
+        });
+      });
+      if(!rows.length){ctx.font=`${16*ratio}px Arial`;ctx.fillStyle='#202B38';ctx.textAlign='center';ctx.fillText('No sequences selected',w/2,h/2);}
+      canvas.setAttribute('aria-label',`${names[group]}: motif factor proportions for ${rows.length} selected sequences, in fixed clustered order.`);
+    });
+    const format=(v,axis)=>axis==='gc_content'?`${(v*100).toFixed(1)}%`:v.toFixed(3);
+    let range='All sequences';
+    if(bounds){
+      const x=`${selected.xLabel}: ${format(bounds[0],selected.x)}–${format(bounds[1],selected.x)}`;
+      const y=`${selected.yLabel}: ${format(bounds[2],selected.y)}–${format(bounds[3],selected.y)}`;
+      range=mode==='x'?`${x} · all y-values`:mode==='y'?`${y} · all x-values`:`${x} · ${y}`;
+    }
+    document.getElementById('selection-summary').textContent=`${range} — Tumor: ${groups[0].length.toLocaleString()} / 2,000; Nontumor: ${groups[1].length.toLocaleString()} / 2,000`;
+  }
+  function updateSelection(){
+    circles.forEach((c,i)=>c.setAttribute('fill-opacity',isSelected(data.rows[i])?data.alpha:0.06));
+    const brushes=document.getElementById('brushes');brushes.replaceChildren();
+    if(bounds)positions.forEach(p=>brushes.append(node('rect',{x:p.x(bounds[0]),y:p.y(bounds[3]),width:p.x(bounds[1])-p.x(bounds[0]),height:p.y(bounds[2])-p.y(bounds[3]),class:'brush'})));
+    drawMotifs();
+  }
   function ticks(bounds,target=5){
     const raw=(bounds[1]-bounds[0])/target,power=10**Math.floor(Math.log10(raw));
     const step=[1,2,5,10].find(n=>n*power>=raw)*power;
@@ -72,15 +191,15 @@
     const width=svg.getBoundingClientRect().width,split=layout==='split',stacked=split&&width<660;
     const gap=36,panelWidth=split&&!stacked?(width-gap)/2:width;
     const margin={left:62,right:20,top:42,bottom:62};
-    const size=Math.min(460,panelWidth-margin.left-margin.right),panelHeight=size+margin.top+margin.bottom;
+    const size=Math.min(420,panelWidth-margin.left-margin.right),panelHeight=size+margin.top+margin.bottom;
     svg.setAttribute('height',panelHeight*(stacked?2:1));
-    axes.replaceChildren();const positions=[];
+    axes.replaceChildren();positions=[];
     (split?[0,1]:[null]).forEach((group,i)=>{
       const left=(split&&!stacked?i*(panelWidth+gap):0)+(panelWidth-size-margin.left-margin.right)/2+margin.left;
       const top=(stacked?i*panelHeight:0)+margin.top;
       const [xb,yb]=selected.limits;
       const x=v=>left+(v-xb[0])/(xb[1]-xb[0])*size,y=v=>top+(yb[1]-v)/(yb[1]-yb[0])*size;
-      positions.push({x,y});
+      positions.push({x,y,left,top,size});
       axes.append(node('text',{x:left,y:top-18,class:'panel-title'},group===null?'Overlay':names[group]));
       axes.append(node('path',{d:`M ${left} ${top} V ${top+size} H ${left+size}`,class:'axis'}));
       if(selected.x==='gc_content')axes.append(node('line',{x1:left,x2:left+size,y1:y(0),y2:y(0),class:'zero'}));
@@ -103,10 +222,54 @@
     document.querySelectorAll('[data-bin]').forEach(n=>n.textContent=selected.binLabels[+n.dataset.bin]);
     document.querySelectorAll('[data-layout]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.layout===layout)));
     document.getElementById('plot-description').textContent=`${selected.title}. ${split?'Separate tumor and nontumor panels':'Overlaid datasets'}. All 4,000 sequences; warm tumor colors and cool nontumor colors; shared ${selected.colorLabel} bins: ${selected.binLabels.join(', ')}.`;
+    updateSelection();
   }
-  select.addEventListener('change',()=>{selected=data.plots.find(p=>p.id===select.value);draw();});
-  document.querySelectorAll('[data-layout]').forEach(button=>button.addEventListener('click',()=>{layout=button.dataset.layout;draw();}));
-  new ResizeObserver(draw).observe(document.body);
+  function pointer(event,p){
+    const rect=svg.getBoundingClientRect();
+    return [Math.max(0,Math.min(1,(event.clientX-rect.left-p.left)/p.size)),Math.max(0,Math.min(1,(event.clientY-rect.top-p.top)/p.size))];
+  }
+  function brushBounds(start,end){
+    const [xb,yb]=selected.limits;
+    const x=t=>xb[0]+t*(xb[1]-xb[0]),y=t=>yb[1]-t*(yb[1]-yb[0]);
+    return [mode==='y'?xb[0]:x(Math.min(start[0],end[0])),mode==='y'?xb[1]:x(Math.max(start[0],end[0])),
+            mode==='x'?yb[0]:y(Math.max(start[1],end[1])),mode==='x'?yb[1]:y(Math.min(start[1],end[1]))];
+  }
+  svg.addEventListener('pointerdown',event=>{
+    if(event.button!==0||drag)return;
+    const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
+    const panel=positions.find(p=>x>=p.left&&x<=p.left+p.size&&y>=p.top&&y<=p.top+p.size);
+    if(!panel)return;
+    drag={panel,start:pointer(event,panel),previous:bounds,id:event.pointerId};
+    svg.setPointerCapture(event.pointerId);event.preventDefault();
+  });
+  svg.addEventListener('pointermove',event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    bounds=brushBounds(drag.start,pointer(event,drag.panel));updateSelection();
+  });
+  svg.addEventListener('pointerup',event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    const end=pointer(event,drag.panel),dx=(end[0]-drag.start[0])*drag.panel.size,dy=(end[1]-drag.start[1])*drag.panel.size;
+    const distance=mode==='x'?Math.abs(dx):mode==='y'?Math.abs(dy):Math.hypot(dx,dy);
+    bounds=distance<4?null:brushBounds(drag.start,end);drag=null;svg.releasePointerCapture(event.pointerId);updateSelection();
+  });
+  svg.addEventListener('pointercancel',()=>{if(drag){bounds=drag.previous;drag=null;updateSelection();}});
+  select.addEventListener('change',()=>{
+    const next=data.plots.find(p=>p.id===select.value);
+    if(next.x!==selected.x||next.y!==selected.y)bounds=null;
+    selected=next;draw();
+  });
+  document.querySelectorAll('[data-layout]').forEach(button=>button.addEventListener('click',()=>{
+    layout=button.dataset.layout;draw();
+  }));
+  document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{
+    if(mode===button.dataset.mode)return;
+    mode=button.dataset.mode;bounds=null;
+    document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+    updateSelection();
+  }));
+  document.getElementById('reset').addEventListener('click',()=>{bounds=null;updateSelection();});
+  let lastWidth=0;
+  new ResizeObserver(()=>{const width=document.body.clientWidth;if(width!==lastWidth){lastWidth=width;draw();}}).observe(document.body);
   draw();
 })();
 </script>

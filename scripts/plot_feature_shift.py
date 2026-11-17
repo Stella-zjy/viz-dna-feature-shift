@@ -18,7 +18,7 @@ TITLES = ("GC content", "AT skew", "GC skew", "Longest poly-A run (bp)")
 COLORS = ("#DBA024", "#E65A20", "#9C273D", "#37AAA0", "#2D7BC3", "#41348C")
 ALPHA = 0.5
 MARKER_RADIUS = 1.8  # CSS pixels; PNG marker diameter is converted to points.
-OUTPUT = Path("figures")
+OUTPUT = Path("figures/joint")
 
 
 def load_data():
@@ -112,7 +112,7 @@ def main():
     if not np.isfinite(data[[*SCALARS, "umap_1", "umap_2"]].to_numpy()).all():
         raise ValueError("Combined-feature plots require finite scalar values and UMAP coordinates.")
     plots = plot_definitions(data)
-    OUTPUT.mkdir(exist_ok=True)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({
         "font.family": "DejaVu Sans", "font.size": 14, "axes.labelsize": 16,
         "xtick.labelsize": 14, "ytick.labelsize": 14,

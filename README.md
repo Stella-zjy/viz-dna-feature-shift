@@ -80,7 +80,7 @@ with settings, checksums, and array ordering. `data/resources/` contains the mot
 .venv/bin/python scripts/plot_feature_baselines.py
 ```
 
-Saves six PNGs to `figures/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
+Saves six PNGs to `figures/per_feature/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
 Use `--feature gc_content` to plot a single feature.
 
 ### Combined-feature plots
@@ -89,6 +89,6 @@ Use `--feature gc_content` to plot a single feature.
 .venv/bin/python scripts/plot_feature_shift.py
 ```
 
-Saves five PNGs and `figures/feature_shift.html` with an overlay/side-by-side toggle:
+Saves five PNGs and `feature_shift.html` to `figures/joint/`, with an overlay/side-by-side toggle:
 one three-scalar plot and four k-mer/scalar plots using `data/kmer_umap.csv`.
 Shared bins use pooled tertiles rounded to 0.001; poly-A uses ≤3, 4–5, and ≥6 bp.

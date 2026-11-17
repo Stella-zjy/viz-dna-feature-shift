@@ -18,6 +18,7 @@ from scipy.cluster.hierarchy import dendrogram, linkage
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 LABELS = ("Tumor", "Nontumor")
 COLORS = ("#C64B4B", "#347BB5")
+OUTPUT = Path("figures/per_feature")
 FEATURES = (
     ("gc_content", "GC content", "Fraction"),
     ("at_skew", "AT skew", "(A − T) / (A + T)"),
@@ -27,9 +28,9 @@ FEATURES = (
 
 
 def save_figure(fig, name):
-    fig.savefig(Path("figures") / f"{name}.png", dpi=300)
+    fig.savefig(OUTPUT / f"{name}.png", dpi=300)
     plt.close(fig)
-    print(f"Saved figures/{name}.png", flush=True)
+    print(f"Saved {OUTPUT / (name + '.png')}", flush=True)
 
 
 def plot_scalar(frames, column, title, unit):
@@ -187,7 +188,7 @@ def main():
                     usecols=["sequence_id", *selected])
         for name in DATASETS
     ]
-    Path("figures").mkdir(exist_ok=True)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({
         "font.family": "DejaVu Sans", "font.size": 14,
         "axes.labelsize": 16, "xtick.labelsize": 14, "ytick.labelsize": 14,

@@ -126,7 +126,7 @@ def plot_motif(frames):
         ax.set_xlim(0.5, len(values) + 0.5)
         ax.set_ylabel("Proportion (%)")
         ax.set_xticks(np.linspace(1, len(values), 5, dtype=int))
-        ax.set_xlabel("Sequence rank (clustered)")
+        ax.set_xlabel("Sequence index")
     for ax in [mean_ax, *sequence_axes]:
         ax.set_ylim(0, 100)
         ax.set_box_aspect(1)

@@ -67,13 +67,13 @@
     <button type="button" data-layout="split" aria-pressed="false">Side-by-side</button>
   </div>
   <div class="layout" role="group" aria-label="Selection mode">
-    <button type="button" data-mode="x" aria-pressed="true">X band</button>
+    <button type="button" data-mode="x" aria-pressed="false">X band</button>
     <button type="button" data-mode="y" aria-pressed="false">Y band</button>
     <button type="button" data-mode="box" aria-pressed="false">Box</button>
+    <button type="button" id="reset" aria-pressed="true">All sequences</button>
   </div>
-  <button type="button" id="reset">All sequences</button>
 </div>
-<p>Drag within a plot to select sequences from both datasets.</p>
+<p>Choose X band, Y band, or Box, then drag within a plot to select sequences from both datasets.</p>
 <p id="selection-summary" role="status"></p>
 <div class="workspace" id="workspace">
 <section class="scatter-panel">
@@ -108,7 +108,7 @@
   const index=Object.fromEntries(data.columns.map((name,i)=>[name,i]));
   const select=document.getElementById('plot-select'),svg=document.getElementById('plot');
   const axes=document.getElementById('axes'),points=document.getElementById('points');
-  let selected=data.plots[0],layout='overlay',mode='x',bounds=null,drag=null,positions=[];
+  let selected=data.plots[0],layout='overlay',mode='all',bounds=null,drag=null,positions=[];
   const names=['Tumor','Nontumor'],ns='http://www.w3.org/2000/svg';
   function node(tag,attrs={},text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;return n;}
   data.plots.forEach(plot=>{const o=document.createElement('option');o.value=plot.id;o.textContent=plot.title;select.append(o);});
@@ -176,6 +176,9 @@
     document.getElementById('selection-summary').textContent=`${range} — Tumor: ${groups[0].length.toLocaleString()} / 2,000; Nontumor: ${groups[1].length.toLocaleString()} / 2,000`;
   }
   function updateSelection(){
+    document.getElementById('reset').setAttribute('aria-pressed',String(mode==='all'));
+    document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+    svg.style.cursor=mode==='all'?'default':'crosshair';
     circles.forEach((c,i)=>c.setAttribute('fill-opacity',isSelected(data.rows[i])?data.alpha:0.06));
     const brushes=document.getElementById('brushes');brushes.replaceChildren();
     if(bounds)positions.forEach(p=>brushes.append(node('rect',{x:p.x(bounds[0]),y:p.y(bounds[3]),width:p.x(bounds[1])-p.x(bounds[0]),height:p.y(bounds[2])-p.y(bounds[3]),class:'brush'})));
@@ -235,7 +238,7 @@
             mode==='x'?yb[0]:y(Math.max(start[1],end[1])),mode==='x'?yb[1]:y(Math.min(start[1],end[1]))];
   }
   svg.addEventListener('pointerdown',event=>{
-    if(event.button!==0||drag)return;
+    if(event.button!==0||drag||mode==='all')return;
     const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
     const panel=positions.find(p=>x>=p.left&&x<=p.left+p.size&&y>=p.top&&y<=p.top+p.size);
     if(!panel)return;
@@ -255,7 +258,7 @@
   svg.addEventListener('pointercancel',()=>{if(drag){bounds=drag.previous;drag=null;updateSelection();}});
   select.addEventListener('change',()=>{
     const next=data.plots.find(p=>p.id===select.value);
-    if(next.x!==selected.x||next.y!==selected.y)bounds=null;
+    if(next.x!==selected.x||next.y!==selected.y){bounds=null;mode='all';}
     selected=next;draw();
   });
   document.querySelectorAll('[data-layout]').forEach(button=>button.addEventListener('click',()=>{
@@ -264,10 +267,9 @@
   document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{
     if(mode===button.dataset.mode)return;
     mode=button.dataset.mode;bounds=null;
-    document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
     updateSelection();
   }));
-  document.getElementById('reset').addEventListener('click',()=>{bounds=null;updateSelection();});
+  document.getElementById('reset').addEventListener('click',()=>{mode='all';bounds=null;updateSelection();});
   let lastWidth=0;
   new ResizeObserver(()=>{const width=document.body.clientWidth;if(width!==lastWidth){lastWidth=width;draw();}}).observe(document.body);
   draw();

@@ -27,7 +27,6 @@
   .legend>span {text-align:center;font-size:14px}
   .legend .row-label {text-align:left;font-size:16px;font-weight:bold}
   .swatch {display:inline-block;width:14px;height:14px;border-radius:50%}
-  #color-label {max-width:840px;margin:20px auto 0;font-weight:bold}
   .workspace {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(380px,1fr);gap:28px;align-items:start}
   .scatter-panel {position:sticky;top:20px;min-width:0}
   .motif-panel {min-width:0}
@@ -81,9 +80,8 @@
   <desc id="plot-description">All 4,000 sequences. Warm colors represent tumor; cool colors represent nontumor. Three bins use the same boundaries for both datasets.</desc>
   <g id="axes"></g><g id="points"></g><g id="brushes"></g>
 </svg>
-<div id="color-label"></div>
 <div class="legend" aria-label="Scalar color bins">
-  <span></span><span data-bin="0"></span><span data-bin="1"></span><span data-bin="2"></span>
+  <span class="row-label" id="color-label"></span><span data-bin="0"></span><span data-bin="1"></span><span data-bin="2"></span>
   <span class="row-label">Tumor</span><span><i class="swatch" data-swatch="0"></i></span><span><i class="swatch" data-swatch="1"></i></span><span><i class="swatch" data-swatch="2"></i></span>
   <span class="row-label">Nontumor</span><span><i class="swatch" data-swatch="3"></i></span><span><i class="swatch" data-swatch="4"></i></span><span><i class="swatch" data-swatch="5"></i></span>
 </div>

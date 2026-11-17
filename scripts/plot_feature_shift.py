@@ -105,14 +105,14 @@ def save_png(data, plot):
     axes[0].set_ylabel(plot["yLabel"])
     legend = fig.add_axes([0.23, 0.025, 0.58, 0.15])
     legend.set_axis_off()
-    legend.text(0, 1.02, plot["colorLabel"], fontsize=16, va="bottom")
+    legend.text(0, 0.77, plot["colorLabel"], fontsize=16, va="center")
     for j, label in enumerate(plot["binLabels"]):
-        legend.text(0.34 + j * 0.27, 0.77, label, ha="center", va="center")
+        legend.text(0.40 + j * 0.25, 0.77, label, ha="center", va="center")
     for group, label in enumerate(LABELS):
         y = 0.44 - group * 0.30
         legend.text(0, y, label, va="center", fontweight="bold")
         for j in range(3):
-            legend.scatter([0.34 + j * 0.27], [y], c=[COLORS[group * 3 + j]],
+            legend.scatter([0.40 + j * 0.25], [y], c=[COLORS[group * 3 + j]],
                            s=110, alpha=ALPHA, linewidths=0)
     legend.set(xlim=(-0.01, 1.02), ylim=(0, 1.1))
     fig.savefig(OUTPUT / f"{plot['id']}.png", dpi=300)

@@ -26,7 +26,7 @@ and extraction code are not included.
 
 ## DNA sequence features
 
-Six feature columns; `A`, `C`, `G`, `T` are base counts and `L` is sequence length.
+Seven feature columns; `A`, `C`, `G`, `T` are base counts and `L` is sequence length.
 
 | Type | Column | Definition |
 | --- | --- | --- |
@@ -34,8 +34,13 @@ Six feature columns; `A`, `C`, `G`, `T` are base counts and `L` is sequence leng
 | Scalar | `at_skew` | `(A - T) / (A + T)` |
 | Scalar | `gc_skew` | `(G - C) / (G + C)` |
 | Scalar | `poly_a_length` | Longest consecutive A-run in bp; 0 if absent |
+| Scalar | `cpg_density` | Number of adjacent `CG` pairs divided by `L` (not `L - 1`) |
 | Low-dimensional | `motif_composition` | JSON array of **5** shared NMF factor proportions |
 | High-dimensional | `kmer_composition` | JSON array of **256** overlapping 4-mer frequencies, `count / (L - 3)` |
+
+CpG density is distinct from GC content: `CGCG` and `GGCC` both have GC content 1,
+but CpG densities 0.5 and 0. The stored density is in sites per base; plots display
+100 times this value as **CpG sites / 100 bp**. No CpG count column is stored.
 
 Motifs use FIMO:
 JASPAR 2026 CORE vertebrate motifs, both strands, uniform background, p ≤ 0.001.
@@ -69,7 +74,10 @@ python3.11 -m venv .venv
 
 Outputs in `data/` are `tumor_neuron_with_features.csv` and
 `nontumor_neuron_with_features.csv`: original sequences/order, `sequence_id`,
-`sequence_length`, and six feature columns. No `dataset` column.
+`sequence_length`, and seven feature columns. No `dataset` column.
+All features, including CpG density, are calculated together in this single run.
+The existing cached CSVs received only an appended `cpg_density` column; all
+previous values, motif artifacts, and cached UMAP coordinates were preserved.
 
 `data/feature_details/` contains motif counts, weights, loadings, names, and metadata
 with settings, checksums, and array ordering. `data/resources/` contains the motif catalog.
@@ -80,19 +88,38 @@ with settings, checksums, and array ordering. `data/resources/` contains the mot
 .venv/bin/python scripts/plot_feature_baselines.py
 ```
 
-Saves six PNGs to `figures/per_feature/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
+Saves seven PNGs to `figures/per_feature/`: scalar box/violin plots, motif stacked bars, and k-mer UMAP.
 Use `--feature gc_content` to plot a single feature.
 
-### Combined-feature plots
+### Linked distribution-shift dashboard
 
 ```bash
 .venv/bin/python scripts/plot_feature_shift.py
 ```
 
-Saves five PNGs and `feature_shift.html` to `figures/joint/`, with an overlay/side-by-side toggle:
-one three-scalar plot and four k-mer/scalar plots using `data/kmer_umap.csv`.
-Shared bins use pooled tertiles rounded to 0.001; poly-A uses ≤3, 4–5, and ≥6 bp.
+Saves `scalar_matrix.png`, `kmer_umap.png`, and the offline dashboard
+`figures/joint/feature_shift.html`. Both datasets and the existing shared k-mer
+UMAP coordinates are embedded; no network connection is needed.
 
-Open `figures/joint/feature_shift.html` in a browser; it works offline with both datasets embedded.
-Motif means and per-sequence bars show all sequences by default. Drag an X band, Y band,
-or box to filter both datasets; **All sequences** resets the selection. Sequence ordering stays fixed.
+- The 5×5 scalar matrix uses square cells and shows all ten feature pairs. The lower triangle uses
+  dataset colors; the upper triangle starts grey and highlights selected samples
+  in red. Diagonal cells contain separate tumor and nontumor violins. Shared numeric
+  axes sit outside the matrix, directly below the column headers and to the left
+  of each row. CpG uses a linear scale over the full range, with tick labels in sites per
+  100 bp. CpG violin densities are estimated with reflection at zero. Cached values
+  remain the original CG count divided by sequence length.
+- Two standalone k-mer UMAPs show the same embedding: dataset colors on the left,
+  grey/red linked selection on the right. K-mers are never paired with scalars.
+- Click either triangle, either UMAP, or use the dropdown to choose the enlarged
+  main panel. GC content × AT skew is the fixed opening pair.
+- Drag an X band, Y band, or box on the main panel to select sequences from both
+  datasets. Each drag replaces the selection. Switching panels preserves the
+  selected sequence IDs and clears the old selection geometry. **All sequences**
+  resets the selection and removes red highlights.
+- Motif means and stacked per-sequence bars remain separate for each dataset.
+  They show all samples initially and selected samples after interaction,
+  preserving the pooled Ward sequence ordering. Empty selections are shown
+  explicitly rather than falling back to the full dataset.
+
+The three-column layout fits a 1366×768 laptop viewport; narrower windows stack
+panels so plots and controls remain usable.

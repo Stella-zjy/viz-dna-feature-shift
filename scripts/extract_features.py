@@ -40,6 +40,7 @@ def scalar_features(sequence):
         "poly_a_length": max(
             (len(run) for run in re.findall("A+", sequence)), default=0
         ),
+        "cpg_density": sequence.count("CG") / len(sequence),
     }
 
 
@@ -181,6 +182,7 @@ def main():
                 "tol": 0.0001, "iterations": int(iterations),
                 "relative_frobenius_error": relative_error,
                 "scaling": "L1-normalize H rows and compensate W; then normalize W rows for composition"},
+        "cpg_density": "Number of adjacent CG pairs / original sequence length",
         "kmer": {"k": 4, "overlapping": True, "reverse_complements_merged": False},
         "feature_vector_order": {"motif_composition": FACTORS, "kmer_composition": KMERS},
         "rows": {d: int((data.dataset == d).sum()) for d in DATASETS},

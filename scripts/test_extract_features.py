@@ -18,6 +18,17 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(np.isnan(scalar_features("AAAA")["gc_skew"]))
         self.assertTrue(np.isnan(scalar_features("GGCC")["at_skew"]))
 
+    def test_cpg_density(self):
+        for sequence, expected in (("CGCG", 2 / 4), ("GGCC", 0), ("AACG", 1 / 4),
+                                   ("CGATCG", 2 / 6), ("AAAA", 0),
+                                   ("CG" + "A" * 198, 1 / 200),
+                                   ("CG" + "A" * 268, 1 / 270)):
+            with self.subTest(sequence=sequence):
+                self.assertEqual(scalar_features(sequence)["cpg_density"], expected)
+        # Identical GC content does not imply identical CpG density.
+        self.assertEqual(scalar_features("CGCG")["gc_content"], 1)
+        self.assertEqual(scalar_features("GGCC")["gc_content"], 1)
+
     def test_overlapping_kmers_and_orientation(self):
         values = kmer_features("AAAAAC")
         self.assertEqual(values[KMERS.index("AAAA")], 2 / 3)

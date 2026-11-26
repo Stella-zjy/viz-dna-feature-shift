@@ -5,100 +5,113 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DNA feature distribution shift</title>
 <style>
-  :root {font-family:Arial,sans-serif;color:#202B38;background:#fff;color-scheme:light;font-size:16px}
-  body {margin:24px auto;padding:0 20px;max-width:1200px}
-  h1 {font-size:24px;margin:0 0 24px}
-  h2 {font-size:20px;margin:0 0 18px}
-  h3 {font-size:18px;margin:0 0 12px}
-  .controls {display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin-bottom:20px}
-  label {display:flex;align-items:center;gap:10px}
-  select,button {font:inherit;padding:10px 14px;border:1px solid #B5BCC5;border-radius:6px;background:#fff;color:inherit}
-  select {max-width:100%}
-  button {cursor:pointer}
-  button[aria-pressed="true"] {background:#202B38;color:#fff;border-color:#202B38}
-  .layout {display:flex;gap:6px}
+  :root {font-family:Arial,sans-serif;color:#202B38;background:#F5F7FA;color-scheme:light;font-size:16px}
+  * {box-sizing:border-box}
+  body {margin:0 auto;padding:18px;max-width:1700px}
+  h1 {font-size:24px;margin:0 0 8px}
+  h2 {font-size:18px;margin:0 0 10px}
+  h3 {font-size:14px;margin:0 0 8px}
+  p {margin:0 0 10px;line-height:1.4}
+  header {display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:16px}
+  .legend {display:flex;flex-wrap:wrap;gap:8px 14px;font-size:14px}
+  .legend span {white-space:nowrap}
+  .swatch {display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+  .workspace {display:grid;grid-template-columns:minmax(360px,1.18fr) minmax(310px,1fr) minmax(300px,.93fr);gap:12px;align-items:start}
+  .card {border:1px solid #DCE1E6;border-radius:10px;padding:14px;background:#fff;min-width:0}
+  .overview {min-width:0}
+  .matrix {display:grid;grid-template-columns:58px repeat(var(--feature-count),minmax(0,1fr));gap:4px}
+  .matrix-label {font-size:12px;text-align:center;align-self:center;font-weight:bold}
+  .matrix-axis {position:relative;min-width:0}
+  .matrix-axis.x {height:24px}
+  .matrix-axis svg {position:absolute;width:100%;height:100%;overflow:visible}
+  .matrix-axis text {font:12px Arial,sans-serif;fill:#202B38}
+  .matrix-axis .feature-label {font-weight:bold}
+  .mini {position:relative;display:block;width:100%;padding:0;border:1px solid #E2E7ED;border-radius:4px;background:#fff;overflow:hidden;min-width:0}
+  .matrix .mini {aspect-ratio:1}
+  button {font:inherit;color:inherit;cursor:pointer}
+  button.mini:hover {border-color:#7B8898;background:#FAFBFD}
+  button.mini[aria-pressed="true"] {border-color:#202B38;box-shadow:inset 0 0 0 1px #202B38}
+  button:focus-visible,select:focus-visible {outline:3px solid #347BB5;outline-offset:2px}
+  .mini canvas,.mini svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .mini svg text {font:11px Arial,sans-serif;fill:#596575}
+  .umap-section {margin-top:12px}
+  .umap-grid {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .umap-grid h3 {font-weight:normal}
+  .umap-grid .mini {aspect-ratio:1.25}
+  .main-panel label {display:block;font-size:14px;font-weight:bold;margin-bottom:6px}
+  select {width:100%;font:inherit;color:inherit;border:1px solid #B5BCC5;border-radius:5px;background:#fff;padding:9px 30px 9px 10px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23596575' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+  .controls {display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 8px}
+  .controls button {font-size:14px;padding:7px 9px;border:1px solid #B5BCC5;border-radius:5px;background:#fff}
+  .controls button[aria-pressed="true"] {background:#202B38;color:#fff;border-color:#202B38}
   .plot {width:100%;display:block;touch-action:none;user-select:none;cursor:crosshair}
-  .plot text {font:14px Arial,sans-serif;fill:#202B38}
-  .plot .label {font-size:16px}
-  .plot .panel-title {font-size:18px;font-weight:bold}
+  .plot text {font:12px Arial,sans-serif;fill:#596575}
+  .plot .label {font-size:14px;fill:#202B38}
   .axis {stroke:#B5BCC5;stroke-width:1;fill:none}
-  .zero {stroke:#CCD1D7;stroke-width:1}
-  .legend {display:grid;grid-template-columns:1fr repeat(3,1.3fr);gap:16px;align-items:center;max-width:840px;margin:20px auto}
-  .legend>span {text-align:center;font-size:14px}
-  .legend .row-label {text-align:left;font-size:16px;font-weight:bold}
-  .swatch {display:inline-block;width:14px;height:14px;border-radius:50%}
-  .workspace {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(380px,1fr);gap:28px;align-items:start}
-  .scatter-panel {position:sticky;top:20px;min-width:0}
-  .motif-panel {min-width:0}
-  .card {border:1px solid #DCE1E6;border-radius:10px;padding:20px;min-width:0}
-  .motif-legend {display:flex;flex-wrap:wrap;gap:12px 18px;margin:0 0 24px;font-size:14px}
-  .motif-legend i {display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px}
-  .mean-bar {display:flex;height:40px;background:#F1F3F5;margin-top:8px}
-  .mean-bar span {display:block}
-  .mean-row {margin:18px 0}
-  .percent-axis {display:flex;justify-content:space-between;font-size:14px;margin-top:8px}
-  table {width:100%;border-collapse:collapse;font-size:14px;margin-top:24px}
-  th,td {padding:10px 3px;text-align:right;border-bottom:1px solid #E7EBEF}
-  th:first-child {text-align:left}
-  .sequence-heading {margin:24px 0 14px}
-  .sequence-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-  .sequence-grid .card {padding:14px}
-  .sequence-grid h2 {font-size:18px;margin-bottom:8px}
-  .sequence-grid h3 {font-size:14px;font-weight:normal}
-  .sequence-plot {display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px}
-  .proportion-axis {display:flex;flex-direction:column;justify-content:space-between;font-size:14px;text-align:right}
-  canvas {display:block;width:100%;height:180px}
-  .sequence-axis {margin-left:50px}
-  .axis-title {text-align:center;margin-top:10px}
-  #selection-summary {margin:0 0 20px;line-height:1.5}
+  .grid-line {stroke:#EDF0F4;stroke-width:1}
   .brush {fill:#202B38;fill-opacity:.07;stroke:#202B38;stroke-width:1.5;pointer-events:none}
-  @media(max-width:900px){.workspace{grid-template-columns:1fr}.scatter-panel{position:static}}
-  @media(max-width:660px){.card{padding:14px}}
-  @media(max-width:600px){body{margin-top:16px;padding:0 12px}label{display:grid;width:100%}.legend{gap:12px 4px}.legend .row-label{font-size:14px}}
+  #selection-summary {font-size:14px;line-height:1.5;padding-top:12px;border-top:1px solid #E7EBEF}
+  #selection-source:empty {display:none}
+  #selection-source {font-size:12px;color:#596575;overflow-wrap:anywhere}
+  .motif-legend {gap:8px;margin-bottom:14px;font-size:12px}
+  .motif-legend .swatch {border-radius:0}
+  .mean-row {margin:12px 0;font-size:14px}
+  .mean-bar {display:flex;height:28px;background:#F1F3F5;margin-top:6px;font-size:12px;align-items:stretch}
+  .mean-bar span {display:block}
+  .percent-axis {display:flex;justify-content:space-between;font-size:12px;color:#596575;margin-top:5px}
+  table {width:100%;border-collapse:collapse;font-size:12px;margin:10px 0 16px}
+  th,td {padding:6px 2px;text-align:right;border-bottom:1px solid #E7EBEF}
+  th:first-child {text-align:left}
+  .sequence-grid {display:grid;gap:12px}
+  .sequence-grid h3 {margin:0 0 5px}
+  .sequence-plot {display:grid;grid-template-columns:30px minmax(0,1fr);gap:6px}
+  .proportion-axis {display:flex;flex-direction:column;justify-content:space-between;font-size:12px;text-align:right;color:#596575}
+  .sequence-plot canvas {display:block;width:100%;height:90px}
+  .sequence-axis {margin-left:36px}
+  .axis-title {font-size:12px;color:#596575;text-align:center;margin-top:6px}
+  @media(min-width:1200px) and (max-height:800px){body{padding:12px}header{margin-bottom:10px}.card{padding:11px}.matrix{max-width:352px;margin-inline:auto}.overview h2{margin-bottom:6px}.umap-section{margin-top:6px}.umap-grid .mini{aspect-ratio:1.4}.sequence-plot canvas{height:76px}}
+  @media(max-width:1090px){.workspace{grid-template-columns:minmax(340px,1fr) minmax(300px,1fr)}.motif-panel{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:20px}.motif-header{grid-column:1/-1}.sequence-grid{grid-template-columns:1fr 1fr}.sequence-plot canvas{height:150px}header{align-items:start;flex-direction:column;gap:4px}}
+  @media(max-width:720px){body{padding:12px}.workspace{grid-template-columns:minmax(0,1fr)}.motif-panel{grid-column:auto;display:block}.motif-header{margin-bottom:16px}.sequence-grid{grid-template-columns:1fr}.matrix-label{font-size:11px}h1{font-size:22px}}
 </style>
 </head>
 <body>
-<h1 id="title">DNA feature distribution shift</h1>
-<div class="controls">
-  <label>Plot <select id="plot-select"></select></label>
-  <div class="layout" role="group" aria-label="Plot layout">
-    <button type="button" data-layout="overlay" aria-pressed="true">Overlay</button>
-    <button type="button" data-layout="split" aria-pressed="false">Side-by-side</button>
-  </div>
-  <div class="layout" role="group" aria-label="Selection mode">
-    <button type="button" data-mode="x" aria-pressed="false">X band</button>
-    <button type="button" data-mode="y" aria-pressed="false">Y band</button>
-    <button type="button" data-mode="box" aria-pressed="false">Box</button>
-    <button type="button" id="reset" aria-pressed="true">All sequences</button>
-  </div>
-</div>
-<p>Choose X band, Y band, or Box, then drag within a plot to select sequences from both datasets.</p>
-<p id="selection-summary" role="status"></p>
-<div class="workspace" id="workspace">
-<section class="scatter-panel">
-<svg class="plot" id="plot" role="img" aria-labelledby="title plot-description">
-  <desc id="plot-description">All 4,000 sequences. Warm colors represent tumor; cool colors represent nontumor. Three bins use the same boundaries for both datasets.</desc>
-  <g id="axes"></g><g id="points"></g><g id="brushes"></g>
-</svg>
-<div class="legend" aria-label="Scalar color bins">
-  <span class="row-label" id="color-label"></span><span data-bin="0"></span><span data-bin="1"></span><span data-bin="2"></span>
-  <span class="row-label">Tumor</span><span><i class="swatch" data-swatch="0"></i></span><span><i class="swatch" data-swatch="1"></i></span><span><i class="swatch" data-swatch="2"></i></span>
-  <span class="row-label">Nontumor</span><span><i class="swatch" data-swatch="3"></i></span><span><i class="swatch" data-swatch="4"></i></span><span><i class="swatch" data-swatch="5"></i></span>
-</div>
-</section>
-<div class="motif-panel">
-<section class="card" aria-labelledby="motif-title">
-  <h2 id="motif-title">Selected motif composition</h2>
-  <div class="motif-legend" id="motif-legend"></div>
-  <h3>Mean composition</h3>
-  <div id="means"></div>
-  <div class="percent-axis"><span>0%</span><span>50%</span><span>100%</span></div>
-  <table aria-label="Mean motif proportions"><thead><tr><th>Dataset</th><th>F1</th><th>F2</th><th>F3</th><th>F4</th><th>F5</th></tr></thead><tbody id="mean-values"></tbody></table>
-</section>
-<h2 class="sequence-heading">Per-sequence composition</h2>
-<div class="sequence-grid" id="sequences"></div>
-</div>
-</div>
+<header>
+  <h1>DNA feature distribution shift</h1>
+  <div class="legend" id="dataset-legend" aria-label="Point colors"></div>
+</header>
+<main class="workspace">
+  <section class="overview card" aria-labelledby="matrix-title">
+    <h2 id="matrix-title">Scalar feature matrix</h2>
+    <div class="matrix" id="matrix"></div>
+    <section class="umap-section" aria-labelledby="umap-title">
+      <h2 id="umap-title">K-mer frequency</h2>
+      <div class="umap-grid" id="umaps"></div>
+    </section>
+  </section>
+  <section class="main-panel card" aria-labelledby="main-title">
+    <h2 id="main-title">Main panel</h2>
+    <label for="plot-select">Feature pair or k-mer UMAP</label>
+    <select id="plot-select"></select>
+    <div class="controls" role="group" aria-label="Selection mode">
+      <button type="button" data-mode="x" aria-pressed="false">X band</button>
+      <button type="button" data-mode="y" aria-pressed="false">Y band</button>
+      <button type="button" data-mode="box" aria-pressed="true">Box</button>
+      <button type="button" id="reset" aria-pressed="true">All sequences</button>
+    </div>
+    <svg class="plot" id="plot" role="img" aria-labelledby="main-title plot-description">
+      <desc id="plot-description"></desc><g id="axes"></g><g id="points"></g><g id="brushes"></g>
+    </svg>
+    <p id="selection-summary" role="status" aria-live="polite"></p>
+    <p id="selection-source"></p>
+  </section>
+  <section class="motif-panel card" aria-labelledby="motif-title">
+    <div class="motif-header"><h2 id="motif-title">Motif composition (all samples)</h2><div class="legend motif-legend" id="motif-legend"></div></div>
+    <div><h3>Mean composition</h3><div id="means"></div>
+      <div class="percent-axis"><span>0%</span><span>50%</span><span>100%</span></div>
+      <table aria-label="Mean motif proportions"><thead><tr><th>Dataset</th><th>F1</th><th>F2</th><th>F3</th><th>F4</th><th>F5</th></tr></thead><tbody id="mean-values"></tbody></table>
+    </div>
+    <div><h3>Per-sequence composition</h3><div class="sequence-grid" id="sequences"></div><p class="axis-title">Sequence index</p></div>
+  </section>
+</main>
 <script type="application/json" id="plot-data">__PLOT_DATA__</script>
 <script>
 (() => {
@@ -106,170 +119,210 @@
   const index=Object.fromEntries(data.columns.map((name,i)=>[name,i]));
   const select=document.getElementById('plot-select'),svg=document.getElementById('plot');
   const axes=document.getElementById('axes'),points=document.getElementById('points');
-  let selected=data.plots[0],layout='overlay',mode='all',bounds=null,drag=null,positions=[];
   const names=['Tumor','Nontumor'],ns='http://www.w3.org/2000/svg';
+  const miniPlots=[],violins=[],matrixAxes=[],totals=names.map((_,g)=>data.rows.filter(r=>r[index.dataset]===g).length);
+  let selected=data.plots.find(p=>p.id===data.defaultPlot),mode='box',selectedIds=null;
+  let bounds=null,selectionSource='',drag=null,position=null,selectionFrame=0;
   function node(tag,attrs={},text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;return n;}
+  function legend(container,labels,colors){labels.forEach((label,i)=>{const item=document.createElement('span'),swatch=document.createElement('i');swatch.className='swatch';swatch.style.backgroundColor=colors[i];item.append(swatch,label);container.append(item);});}
+  legend(document.getElementById('dataset-legend'),[...names,'Unselected','Selected'],[...data.colors,data.neutralColor,data.selectedColor]);
+  legend(document.getElementById('motif-legend'),data.motifColors.map((_,i)=>`Factor ${i+1}`),data.motifColors);
   data.plots.forEach(plot=>{const o=document.createElement('option');o.value=plot.id;o.textContent=plot.title;select.append(o);});
-  const circles=data.rows.map(()=>{const c=node('circle',{r:data.radius,'fill-opacity':data.alpha});c.append(node('title'));points.append(c);return c;});
-  document.querySelectorAll('[data-swatch]').forEach(n=>{n.style.backgroundColor=data.colors[+n.dataset.swatch];n.style.opacity=data.alpha;});
-  data.motifColors.forEach((color,i)=>{
-    const item=document.createElement('span'),swatch=document.createElement('i');
-    swatch.style.backgroundColor=color;item.append(swatch,`Factor ${i+1}`);
-    document.getElementById('motif-legend').append(item);
+  select.value=selected.id;
+  function mini(container,plot,linked,x=plot.x,y=plot.y,limits=plot.limits,umap=false){
+    const button=document.createElement('button');button.type='button';button.className='mini';button.dataset.plot=plot.id;
+    button.setAttribute('aria-label',`Enlarge ${plot.title}; ${linked?'linked selection':'colored by dataset'}`);
+    button.title=`${plot.title} (click to enlarge)`;
+    const canvas=document.createElement('canvas'),overlay=node('svg',{'aria-hidden':'true'});
+    button.append(canvas,overlay);container.append(button);
+    button.addEventListener('click',()=>choosePlot(plot));
+    miniPlots.push({button,canvas,overlay,plot,linked,x,y,limits,umap});
+  }
+  const matrix=document.getElementById('matrix');matrix.style.setProperty('--feature-count',data.features.length);matrix.append(document.createElement('span'));
+  data.features.forEach(feature=>{const label=document.createElement('div');label.className='matrix-label';label.textContent=feature.shortTitle;matrix.append(label);});
+  matrix.append(document.createElement('span'));
+  data.features.forEach(feature=>{const axis=document.createElement('div');axis.className='matrix-axis x';axis.setAttribute('aria-label',`${feature.title} shared x-axis`);matrix.append(axis);matrixAxes.push({cell:axis,feature,vertical:false});});
+  data.features.forEach((y,r)=>{
+    const axis=document.createElement('div');axis.className='matrix-axis y';axis.setAttribute('aria-label',`${y.title} shared y-axis`);matrix.append(axis);matrixAxes.push({cell:axis,feature:y,vertical:true});
+    data.features.forEach((x,c)=>{
+      if(r===c){
+        const cell=document.createElement('div');cell.className='mini';cell.setAttribute('role','img');cell.setAttribute('aria-label',`${y.title}: tumor and nontumor violin distributions`);
+        const overlay=node('svg',{'aria-hidden':'true'});cell.append(overlay);matrix.append(cell);violins.push({cell,overlay,feature:y});
+      }else{
+        const plot=data.plots.find(p=>(p.x===x.id&&p.y===y.id)||(p.x===y.id&&p.y===x.id));
+        mini(matrix,plot,r<c,x.id,y.id,[x.limits,y.limits]);
+      }
+    });
   });
-  const motifPanels=names.map(name=>{
-    const panel=document.createElement('section');panel.className='card';
-    panel.innerHTML='<h2></h2><h3>Per-sequence composition</h3><div class="sequence-plot"><div class="proportion-axis"><span>100%</span><span>0%</span></div><canvas role="img"></canvas></div><div class="sequence-axis"><div class="percent-axis"><span class="first"></span><span class="last"></span></div><div class="axis-title">Sequence index</div></div>';
-    document.getElementById('sequences').append(panel);
-    return {panel,name,canvas:panel.querySelector('canvas')};
+  [false,true].forEach(linked=>{const panel=document.createElement('div'),heading=document.createElement('h3');heading.textContent=linked?'Linked selection':'By dataset';panel.append(heading);document.getElementById('umaps').append(panel);mini(panel,data.plots.at(-1),linked,undefined,undefined,undefined,true);});
+  const circles=data.rows.map(row=>{
+    const c=node('circle',{r:data.radius,fill:data.colors[row[index.dataset]],'fill-opacity':data.alpha});
+    c.append(node('title',{},`${names[row[index.dataset]]} (${row[index.sequence_id]})\nGC ${(row[index.gc_content]*100).toFixed(1)}%\nAT skew ${row[index.at_skew].toFixed(3)}\nGC skew ${row[index.gc_skew].toFixed(3)}\nPoly-A length ${row[index.poly_a_length]} bp\nCpG density ${(row[index.cpg_density]*100).toFixed(2)} sites / 100 bp`));points.append(c);return c;
+  });
+  const motifPanels=names.map(()=>{
+    const panel=document.createElement('section');
+    panel.innerHTML='<h3></h3><div class="sequence-plot"><div class="proportion-axis"><span>100%</span><span>0%</span></div><canvas role="img"></canvas></div><div class="sequence-axis percent-axis"><span class="first"></span><span class="last"></span></div>';
+    document.getElementById('sequences').append(panel);return {panel,canvas:panel.querySelector('canvas')};
   });
   const motifOrder=[...data.rows].sort((a,b)=>a[index.motif_rank]-b[index.motif_rank]);
-  function isSelected(row){
-    const x=row[index[selected.x]],y=row[index[selected.y]];
-    return !bounds||(x>=bounds[0]&&x<=bounds[1]&&y>=bounds[2]&&y<=bounds[3]);
+  function isSelected(row){return selectedIds===null||selectedIds.has(row[index.sequence_id]);}
+  function canvasContext(canvas){
+    const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+    canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+    const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);return {ctx,w,h};
+  }
+  function format(v,feature){return feature==='gc_content'?`${Math.round(v*100)}%`:Number((feature==='cpg_density'?v*100:v).toFixed(2)).toString();}
+  function axisFraction(value,limits){
+    return (value-limits[0])/(limits[1]-limits[0]);
+  }
+  function axisInverse(fraction,limits){
+    return limits[0]+fraction*(limits[1]-limits[0]);
+  }
+  function drawMini(p){
+    const {ctx,w,h}=canvasContext(p.canvas);
+    const side=p.umap?Math.min(w-32,h-32):null;
+    const left=p.umap?24+(w-32-side)/2:6,top=p.umap?8+(h-32-side)/2:6;
+    const width=side??w-12,height=side??h-12;
+    const x=v=>left+axisFraction(v,p.limits[0])*width;
+    const y=v=>top+(1-axisFraction(v,p.limits[1]))*height;
+    function dot(row,highlight=false){ctx.fillStyle=p.linked?(highlight?data.selectedColor:data.neutralColor):data.colors[row[index.dataset]];ctx.globalAlpha=data.alpha;ctx.beginPath();ctx.arc(x(row[index[p.x]]),y(row[index[p.y]]),highlight?0.85:0.65,0,Math.PI*2);ctx.fill();}
+    data.rows.forEach(row=>{if(!p.linked||selectedIds===null||!isSelected(row))dot(row);});
+    // Draw selected samples last so grey points cannot obscure them.
+    if(p.linked&&selectedIds!==null)data.rows.forEach(row=>{if(isSelected(row))dot(row,true);});
+    p.button.dataset.highlighted=String(p.linked&&selectedIds!==null?selectedIds.size:0);
+    p.overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);p.overlay.replaceChildren();
+    if(p.umap){
+      p.overlay.append(node('path',{d:`M ${left} ${top} V ${top+height} H ${left+width}`,class:'axis'}));
+      p.overlay.append(node('text',{x:left+width/2,y:h-3,'text-anchor':'middle'},'UMAP 1'));
+      p.overlay.append(node('text',{transform:`translate(11,${top+height/2}) rotate(-90)`,'text-anchor':'middle'},'UMAP 2'));
+    }
+  }
+  function drawViolin({cell,overlay,feature:f}){
+    const w=cell.clientWidth,h=cell.clientHeight,top=6,bottom=h-6;
+    const y=v=>top+(1-axisFraction(v,f.limits))*(bottom-top);
+    overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);overlay.replaceChildren();
+    f.violinDensity.forEach((density,g)=>{
+      const center=w*(g===0?.34:.72),half=w*.17;
+      const a=f.violinValues.map((v,i)=>`${center-density[i]*half},${y(v)}`);
+      const b=f.violinValues.map((v,i)=>`${center+density[i]*half},${y(v)}`).reverse();
+      overlay.append(node('path',{d:`M ${a.join(' L ')} L ${b.join(' L ')} Z`,fill:data.colors[g],'fill-opacity':.75}));
+    });
   }
   function drawMotifs(){
-    const groups=[[],[]];
-    motifOrder.forEach(row=>{if(isSelected(row))groups[row[index.dataset]].push(row);});
-    const means=document.getElementById('means'),values=document.getElementById('mean-values');
-    means.replaceChildren();values.replaceChildren();
+    const groups=[[],[]];motifOrder.forEach(row=>{if(isSelected(row))groups[row[index.dataset]].push(row);});
+    const means=document.getElementById('means'),values=document.getElementById('mean-values');means.replaceChildren();values.replaceChildren();
     groups.forEach((rows,group)=>{
       const mean=rows.length?Array.from({length:5},(_,j)=>rows.reduce((sum,r)=>sum+r[index.motif_composition][j],0)/rows.length):null;
       const row=document.createElement('div');row.className='mean-row';
-      const label=document.createElement('strong');label.textContent=`${names[group]} · ${rows.length.toLocaleString()} sequences`;
+      const label=document.createElement('strong');label.textContent=`${names[group]} (${rows.length.toLocaleString()} ${rows.length===1?'sequence':'sequences'})`;
       const bar=document.createElement('div');bar.className='mean-bar';
-      if(mean)mean.forEach((v,j)=>{
-        const part=document.createElement('span');part.style.width=`${v*100}%`;part.style.backgroundColor=data.motifColors[j];
-        part.title=`Factor ${j+1}: ${(v*100).toFixed(1)}%`;bar.append(part);
-      });
+      if(mean)mean.forEach((v,j)=>{const part=document.createElement('span');part.style.width=`${v*100}%`;part.style.backgroundColor=data.motifColors[j];part.title=`Factor ${j+1}: ${(v*100).toFixed(1)}%`;bar.append(part);});
       else bar.textContent='No sequences selected';
       row.append(label,bar);means.append(row);
       const tr=document.createElement('tr'),th=document.createElement('th');th.scope='row';th.textContent=names[group];tr.append(th);
-      for(let j=0;j<5;j++){const td=document.createElement('td');td.textContent=mean?`${(mean[j]*100).toFixed(1)}%`:'—';tr.append(td);}
-      values.append(tr);
-      const {panel,canvas}=motifPanels[group],ratio=window.devicePixelRatio||1;
-      panel.querySelector('h2').textContent=names[group];
-      panel.querySelector('h3').textContent=`${rows.length.toLocaleString()} sequences`;
-      panel.querySelector('.first').textContent=rows.length?'1':'';
-      panel.querySelector('.last').textContent=rows.length>1?rows.length.toLocaleString():'';
-      canvas.width=Math.round(canvas.clientWidth*ratio);canvas.height=Math.round(canvas.clientHeight*ratio);
-      const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+      for(let j=0;j<5;j++){const td=document.createElement('td');td.textContent=mean?`${(mean[j]*100).toFixed(1)}%`:'—';tr.append(td);}values.append(tr);
+      const {panel,canvas}=motifPanels[group],{ctx}=canvasContext(canvas),w=canvas.width,h=canvas.height;
+      ctx.setTransform(1,0,0,1,0,0);
+      panel.querySelector('h3').textContent=`${names[group]} (${rows.length.toLocaleString()} ${rows.length===1?'sequence':'sequences'})`;
+      panel.querySelector('.first').textContent=rows.length?'1':'';panel.querySelector('.last').textContent=rows.length>1?rows.length.toLocaleString():'';
       rows.forEach((r,i)=>{
         const x=Math.round(i*w/rows.length),right=Math.round((i+1)*w/rows.length);let bottom=h;
-        r[index.motif_composition].forEach((v,j)=>{
-          const top=bottom-v*h;ctx.fillStyle=data.motifColors[j];
-          ctx.fillRect(x,Math.round(top),right-x,Math.round(bottom)-Math.round(top));bottom=top;
-        });
+        r[index.motif_composition].forEach((v,j)=>{const top=bottom-v*h;ctx.fillStyle=data.motifColors[j];ctx.fillRect(x,Math.round(top),right-x,Math.round(bottom)-Math.round(top));bottom=top;});
       });
-      if(!rows.length){ctx.font=`${16*ratio}px Arial`;ctx.fillStyle='#202B38';ctx.textAlign='center';ctx.fillText('No sequences selected',w/2,h/2);}
-      canvas.setAttribute('aria-label',`${names[group]}: motif factor proportions for ${rows.length} selected sequences, in fixed clustered order.`);
+      if(!rows.length){ctx.font=`${14*(window.devicePixelRatio||1)}px Arial`;ctx.fillStyle='#596575';ctx.textAlign='center';ctx.fillText('No sequences selected',w/2,h/2);}
+      canvas.setAttribute('aria-label',`${names[group]}: motif factor proportions for ${rows.length} sequences, in fixed clustered order.`);
     });
-    const format=(v,axis)=>axis==='gc_content'?`${(v*100).toFixed(1)}%`:v.toFixed(3);
-    let range='All sequences';
-    if(bounds){
-      const x=`${selected.xLabel}: ${format(bounds[0],selected.x)}–${format(bounds[1],selected.x)}`;
-      const y=`${selected.yLabel}: ${format(bounds[2],selected.y)}–${format(bounds[3],selected.y)}`;
-      range=mode==='x'?`${x} · all y-values`:mode==='y'?`${y} · all x-values`:`${x} · ${y}`;
-    }
-    document.getElementById('selection-summary').textContent=`${range} — Tumor: ${groups[0].length.toLocaleString()} / 2,000; Nontumor: ${groups[1].length.toLocaleString()} / 2,000`;
+    const all=selectedIds===null;
+    document.getElementById('motif-title').textContent=`Motif composition (${all?'all samples':'selected samples'})`;
+    document.getElementById('selection-summary').textContent=`Tumor (${groups[0].length.toLocaleString()} / ${totals[0].toLocaleString()})   Nontumor (${groups[1].length.toLocaleString()} / ${totals[1].toLocaleString()})`;
+    document.getElementById('selection-source').textContent=all?'':`Selection: ${selectionSource}${bounds?'':' (retained)'}`;
   }
   function updateSelection(){
-    document.getElementById('reset').setAttribute('aria-pressed',String(mode==='all'));
+    document.getElementById('reset').setAttribute('aria-pressed',String(selectedIds===null));
     document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-    svg.style.cursor=mode==='all'?'default':'crosshair';
-    circles.forEach((c,i)=>c.setAttribute('fill-opacity',isSelected(data.rows[i])?data.alpha:0.06));
     const brushes=document.getElementById('brushes');brushes.replaceChildren();
-    if(bounds)positions.forEach(p=>brushes.append(node('rect',{x:p.x(bounds[0]),y:p.y(bounds[3]),width:p.x(bounds[1])-p.x(bounds[0]),height:p.y(bounds[2])-p.y(bounds[3]),class:'brush'})));
-    drawMotifs();
+    if(bounds&&position){const p=position;brushes.append(node('rect',{x:p.x(bounds[0]),y:p.y(bounds[3]),width:p.x(bounds[1])-p.x(bounds[0]),height:p.y(bounds[2])-p.y(bounds[3]),class:'brush'}));}
+    miniPlots.filter(p=>p.linked).forEach(drawMini);drawMotifs();
   }
-  function ticks(bounds,target=5){
-    const raw=(bounds[1]-bounds[0])/target,power=10**Math.floor(Math.log10(raw));
-    const step=[1,2,5,10].find(n=>n*power>=raw)*power;
-    const values=[];for(let v=Math.ceil(bounds[0]/step)*step;v<=bounds[1]+step*1e-8;v+=step)values.push(Math.abs(v)<step*1e-8?0:v);
-    return values;
+  function ticks(limits,feature,target=4){
+    const raw=(limits[1]-limits[0])/target,power=10**Math.floor(Math.log10(raw));
+    const step=Math.max(feature==='poly_a_length'?1:0,[1,2,2.5,5,10].reduce((a,b)=>Math.abs(a*power-raw)<Math.abs(b*power-raw)?a:b)*power);
+    const values=[];for(let v=Math.ceil(limits[0]/step)*step;v<=limits[1]+step*1e-8;v+=step)values.push(Math.abs(v)<step*1e-8?0:v);return values;
   }
-  function draw(){
-    const width=svg.getBoundingClientRect().width,split=layout==='split',stacked=split&&width<660;
-    const gap=36,panelWidth=split&&!stacked?(width-gap)/2:width;
-    const margin={left:62,right:20,top:42,bottom:62};
-    const size=Math.min(420,panelWidth-margin.left-margin.right),panelHeight=size+margin.top+margin.bottom;
-    svg.setAttribute('height',panelHeight*(stacked?2:1));
-    axes.replaceChildren();positions=[];
-    (split?[0,1]:[null]).forEach((group,i)=>{
-      const left=(split&&!stacked?i*(panelWidth+gap):0)+(panelWidth-size-margin.left-margin.right)/2+margin.left;
-      const top=(stacked?i*panelHeight:0)+margin.top;
-      const [xb,yb]=selected.limits;
-      const x=v=>left+(v-xb[0])/(xb[1]-xb[0])*size,y=v=>top+(yb[1]-v)/(yb[1]-yb[0])*size;
-      positions.push({x,y,left,top,size});
-      axes.append(node('text',{x:left,y:top-18,class:'panel-title'},group===null?'Overlay':names[group]));
-      axes.append(node('path',{d:`M ${left} ${top} V ${top+size} H ${left+size}`,class:'axis'}));
-      if(selected.x==='gc_content')axes.append(node('line',{x1:left,x2:left+size,y1:y(0),y2:y(0),class:'zero'}));
-      ticks(xb,size<300?3:5).forEach(v=>axes.append(node('text',{x:x(v),y:top+size+24,'text-anchor':'middle'},selected.x==='gc_content'?`${Math.round(v*100)}%`:Number(v.toPrecision(3)))));
-      ticks(yb).forEach(v=>axes.append(node('text',{x:left-10,y:y(v)+5,'text-anchor':'end'},Number(v.toPrecision(3)))));
-      axes.append(node('text',{x:left+size/2,y:top+size+53,'text-anchor':'middle',class:'label'},selected.xLabel));
-      axes.append(node('text',{transform:`translate(${left-45},${top+size/2}) rotate(-90)`,'text-anchor':'middle',class:'label'},selected.yLabel));
+  function drawMatrixAxis({cell,feature:f,vertical}){
+    const w=cell.clientWidth,h=cell.clientHeight,axis=node('svg',{'aria-hidden':'true',viewBox:`0 0 ${w} ${h}`});
+    cell.replaceChildren(axis);
+    let labelEnd=-Infinity;
+    // Mini plots have a 1px border and 6px padding; share their exact scale.
+    const length=vertical?h:w,start=7,end=length-7;
+    const scale=v=>start+(vertical?1-axisFraction(v,f.limits):axisFraction(v,f.limits))*(end-start);
+    axis.append(node('path',{d:vertical?`M ${w-1} ${start} V ${end}`:`M ${start} ${h-1} H ${end}`,class:'axis'}));
+    ticks(f.limits,f.id,vertical?4:3).forEach(v=>{
+      const pos=scale(v);
+      axis.append(node('path',{d:vertical?`M ${w-5} ${pos} H ${w-1}`:`M ${pos} ${h-1} V ${h-5}`,class:'axis'}));
+      const label=node('text',{x:vertical?w-8:pos,y:vertical?pos+4:13,'text-anchor':vertical?'end':'middle'},format(v,f.id));
+      axis.append(label);
+      const labelPos=vertical?-pos:pos,half=vertical?label.getBBox().height/2:label.getComputedTextLength()/2;
+      if(labelPos-half<labelEnd+3)label.remove();else labelEnd=labelPos+half;
     });
-    const coincident=new Map();
-    const key=row=>[row[index[selected.x]],row[index[selected.y]],split?row[index.dataset]:''].join('|');
-    data.rows.forEach(row=>{const k=key(row);if(!coincident.has(k))coincident.set(k,[]);coincident.get(k).push(row);});
-    data.rows.forEach((row,i)=>{
-      const group=row[index.dataset],value=row[index[selected.color]],bin=value<selected.edges[0]?0:value<selected.edges[1]?1:2;
-      const p=positions[split?group:0],c=circles[i];
-      c.setAttribute('cx',p.x(row[index[selected.x]]));c.setAttribute('cy',p.y(row[index[selected.y]]));c.setAttribute('fill',data.colors[group*3+bin]);
-      c.firstChild.textContent=coincident.get(key(row)).map(r=>`${names[r[index.dataset]]} · ${r[index.sequence_id]}\nGC ${(r[index.gc_content]*100).toFixed(1)}% · AT skew ${r[index.at_skew].toFixed(3)} · GC skew ${r[index.gc_skew].toFixed(3)} · longest poly-A run ${r[index.poly_a_length]} bp`).join('\n\n');
-    });
-    document.getElementById('title').textContent=selected.title;
-    document.getElementById('color-label').textContent=selected.colorLabel;
-    document.querySelectorAll('[data-bin]').forEach(n=>n.textContent=selected.binLabels[+n.dataset.bin]);
-    document.querySelectorAll('[data-layout]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.layout===layout)));
-    document.getElementById('plot-description').textContent=`${selected.title}. ${split?'Separate tumor and nontumor panels':'Overlaid datasets'}. All 4,000 sequences; warm tumor colors and cool nontumor colors; shared ${selected.colorLabel} bins: ${selected.binLabels.join(', ')}.`;
-    updateSelection();
+    if(vertical){
+      const label=node('text',{transform:`translate(11,${h/2}) rotate(-90)`,'text-anchor':'middle',class:'feature-label'});
+      if(f.id==='cpg_density'||f.id==='poly_a_length'||f.id==='gc_content'){
+        const [first,second]=f.shortTitle.split(' ');
+        label.append(node('tspan',{x:0,dy:-4},`${first} `),node('tspan',{x:0,dy:12},second));
+      }else label.textContent=f.shortTitle;
+      axis.append(label);
+    }
   }
-  function pointer(event,p){
-    const rect=svg.getBoundingClientRect();
-    return [Math.max(0,Math.min(1,(event.clientX-rect.left-p.left)/p.size)),Math.max(0,Math.min(1,(event.clientY-rect.top-p.top)/p.size))];
+  function drawMain(){
+    const width=svg.getBoundingClientRect().width,top=15,size=Math.min(280,width-68),left=52+(width-68-size)/2;
+    svg.setAttribute('height',size+top+58);axes.replaceChildren();
+    const [xb,yb]=selected.limits,x=v=>left+axisFraction(v,xb)*size,y=v=>top+(1-axisFraction(v,yb))*size;
+    position={x,y,left,top,size};
+    ticks(xb,selected.x).forEach(v=>{axes.append(node('line',{x1:x(v),x2:x(v),y1:top,y2:top+size,class:'grid-line'}));axes.append(node('text',{x:x(v),y:top+size+20,'text-anchor':'middle'},format(v,selected.x)));});
+    ticks(yb,selected.y).forEach(v=>{axes.append(node('line',{x1:left,x2:left+size,y1:y(v),y2:y(v),class:'grid-line'}));axes.append(node('text',{x:left-8,y:y(v)+4,'text-anchor':'end'},format(v,selected.y)));});
+    axes.append(node('path',{d:`M ${left} ${top} V ${top+size} H ${left+size}`,class:'axis'}));
+    axes.append(node('text',{x:left+size/2,y:top+size+47,'text-anchor':'middle',class:'label'},selected.xLabel));
+    axes.append(node('text',{transform:`translate(14,${top+size/2}) rotate(-90)`,'text-anchor':'middle',class:'label'},selected.yLabel));
+    data.rows.forEach((row,i)=>{circles[i].setAttribute('cx',x(row[index[selected.x]]));circles[i].setAttribute('cy',y(row[index[selected.y]]));});
+    document.getElementById('plot-description').textContent=`${selected.title}. ${data.rows.length.toLocaleString()} sequences colored by dataset. Drag a box, X band, or Y band to select samples.`;
   }
+  function choosePlot(plot){
+    if(plot.id!==selected.id){selected=plot;bounds=null;select.value=plot.id;drawMain();updateSelection();}
+    miniPlots.forEach(p=>p.button.setAttribute('aria-pressed',String(p.plot.id===selected.id)));
+  }
+  function pointer(event){const rect=svg.getBoundingClientRect(),p=position;return [Math.max(0,Math.min(1,(event.clientX-rect.left-p.left)/p.size)),Math.max(0,Math.min(1,(event.clientY-rect.top-p.top)/p.size))];}
   function brushBounds(start,end){
-    const [xb,yb]=selected.limits;
-    const x=t=>xb[0]+t*(xb[1]-xb[0]),y=t=>yb[1]-t*(yb[1]-yb[0]);
-    return [mode==='y'?xb[0]:x(Math.min(start[0],end[0])),mode==='y'?xb[1]:x(Math.max(start[0],end[0])),
-            mode==='x'?yb[0]:y(Math.max(start[1],end[1])),mode==='x'?yb[1]:y(Math.min(start[1],end[1]))];
+    const [xb,yb]=selected.limits,x=t=>axisInverse(t,xb),y=t=>axisInverse(1-t,yb);
+    return [mode==='y'?xb[0]:x(Math.min(start[0],end[0])),mode==='y'?xb[1]:x(Math.max(start[0],end[0])),mode==='x'?yb[0]:y(Math.max(start[1],end[1])),mode==='x'?yb[1]:y(Math.min(start[1],end[1]))];
+  }
+  function applyBrush(end){
+    bounds=brushBounds(drag.start,end);
+    selectedIds=new Set(data.rows.filter(row=>{const x=row[index[selected.x]],y=row[index[selected.y]];return x>=bounds[0]&&x<=bounds[1]&&y>=bounds[2]&&y<=bounds[3];}).map(row=>row[index.sequence_id]));
+    const x=`${selected.xLabel}: ${format(bounds[0],selected.x)}–${format(bounds[1],selected.x)}`,y=`${selected.yLabel}: ${format(bounds[2],selected.y)}–${format(bounds[3],selected.y)}`;
+    selectionSource=mode==='x'?x:mode==='y'?y:`${x}; ${y}`;
+    if(!selectionFrame)selectionFrame=requestAnimationFrame(()=>{selectionFrame=0;updateSelection();});
   }
   svg.addEventListener('pointerdown',event=>{
-    if(event.button!==0||drag||mode==='all')return;
-    const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
-    const panel=positions.find(p=>x>=p.left&&x<=p.left+p.size&&y>=p.top&&y<=p.top+p.size);
-    if(!panel)return;
-    drag={panel,start:pointer(event,panel),previous:bounds,id:event.pointerId};
-    svg.setPointerCapture(event.pointerId);event.preventDefault();
+    if(event.button!==0||drag)return;
+    const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top,p=position;
+    if(x<p.left||x>p.left+p.size||y<p.top||y>p.top+p.size)return;
+    drag={start:pointer(event),previous:{bounds,selectedIds,selectionSource},id:event.pointerId};svg.setPointerCapture(event.pointerId);event.preventDefault();
   });
-  svg.addEventListener('pointermove',event=>{
-    if(!drag||event.pointerId!==drag.id)return;
-    bounds=brushBounds(drag.start,pointer(event,drag.panel));updateSelection();
-  });
+  svg.addEventListener('pointermove',event=>{if(drag&&event.pointerId===drag.id)applyBrush(pointer(event));});
   svg.addEventListener('pointerup',event=>{
     if(!drag||event.pointerId!==drag.id)return;
-    const end=pointer(event,drag.panel),dx=(end[0]-drag.start[0])*drag.panel.size,dy=(end[1]-drag.start[1])*drag.panel.size;
+    const end=pointer(event),dx=(end[0]-drag.start[0])*position.size,dy=(end[1]-drag.start[1])*position.size;
     const distance=mode==='x'?Math.abs(dx):mode==='y'?Math.abs(dy):Math.hypot(dx,dy);
-    bounds=distance<4?null:brushBounds(drag.start,end);drag=null;svg.releasePointerCapture(event.pointerId);updateSelection();
+    if(distance<4)({bounds,selectedIds,selectionSource}=drag.previous);else applyBrush(end);
+    drag=null;svg.releasePointerCapture(event.pointerId);updateSelection();
   });
-  svg.addEventListener('pointercancel',()=>{if(drag){bounds=drag.previous;drag=null;updateSelection();}});
-  select.addEventListener('change',()=>{
-    const next=data.plots.find(p=>p.id===select.value);
-    if(next.x!==selected.x||next.y!==selected.y){bounds=null;mode='all';}
-    selected=next;draw();
-  });
-  document.querySelectorAll('[data-layout]').forEach(button=>button.addEventListener('click',()=>{
-    layout=button.dataset.layout;draw();
-  }));
-  document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{
-    if(mode===button.dataset.mode)return;
-    mode=button.dataset.mode;bounds=null;
-    updateSelection();
-  }));
-  document.getElementById('reset').addEventListener('click',()=>{mode='all';bounds=null;updateSelection();});
-  let lastWidth=0;
-  new ResizeObserver(()=>{const width=document.body.clientWidth;if(width!==lastWidth){lastWidth=width;draw();}}).observe(document.body);
+  svg.addEventListener('pointercancel',()=>{if(drag){({bounds,selectedIds,selectionSource}=drag.previous);drag=null;updateSelection();}});
+  select.addEventListener('change',()=>choosePlot(data.plots.find(p=>p.id===select.value)));
+  document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{if(mode!==button.dataset.mode){mode=button.dataset.mode;bounds=null;updateSelection();}}));
+  document.getElementById('reset').addEventListener('click',()=>{selectedIds=null;bounds=null;selectionSource='';updateSelection();});
+  function draw(){drawMain();miniPlots.forEach(drawMini);violins.forEach(drawViolin);matrixAxes.forEach(drawMatrixAxis);choosePlot(selected);updateSelection();}
+  new ResizeObserver(draw).observe(document.querySelector('.overview'));
   draw();
 })();
 </script>

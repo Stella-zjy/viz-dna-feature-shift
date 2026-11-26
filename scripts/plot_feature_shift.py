@@ -1,25 +1,30 @@
-"""Create five combined-feature PNGs and an interactive view; run from the repo root."""
+"""Create the pairwise matrix, standalone k-mer UMAP, and offline linked dashboard."""
 
 import json
+from itertools import combinations
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator, PercentFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator, PercentFormatter
 import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import dendrogram, linkage
+from scipy.stats import gaussian_kde
 
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 LABELS = ("Tumor", "Nontumor")
-SCALARS = ("gc_content", "at_skew", "gc_skew", "poly_a_length")
-TITLES = ("GC content", "AT skew", "GC skew", "Longest poly-A run (bp)")
-COLORS = ("#DBA024", "#E65A20", "#9C273D", "#37AAA0", "#2D7BC3", "#41348C")
+SCALARS = ("gc_content", "at_skew", "gc_skew", "poly_a_length", "cpg_density")
+TITLES = ("GC content", "AT skew", "GC skew", "Poly-A length",
+          "CpG density (sites / 100 bp)")
+COLORS = ("#D97732", "#347BB5")
+NEUTRAL = "#A8ADB5"
+SELECTED = "#D92336"
 MOTIF_COLORS = ("#614124", "#CC704B", "#E8C07D", "#9FC088", "#657B8A")
 ALPHA = 0.5
-MARKER_RADIUS = 1.8  # CSS pixels; PNG marker diameter is converted to points.
+MARKER_RADIUS = 1.15  # Main-panel marker radius in CSS pixels.
 OUTPUT = Path("figures/joint")
 
 
@@ -48,98 +53,128 @@ def load_data():
     return data
 
 
-def bin_definition(values, feature):
-    if feature == "poly_a_length":
-        return [4, 6], ["≤ 3 bp", "4–5 bp", "≥ 6 bp"]
-    # Shared pooled tertiles, rounded before assignment so legend bounds are exact.
-    edges = np.round(np.quantile(values, [1/3, 2/3]), 3).tolist()
-    labels = [f"{value * 100:.1f}%" if feature == "gc_content" else f"{value:.3f}"
-              for value in edges]
-    return edges, [f"< {labels[0]}", f"{labels[0]}–< {labels[1]}", f"≥ {labels[1]}"]
+def feature_definitions(data):
+    features = []
+    for feature, title in zip(SCALARS, TITLES):
+        values = data[feature].to_numpy()
+        low, high = float(values.min()), float(values.max())
+        pad = (high - low) * 0.06
+        limits = [max(0, low - pad) if feature in ("poly_a_length", "cpg_density") else low - pad,
+                  high + pad]
+        grid = np.linspace(low, high, 100)
+        if feature == "cpg_density":
+            # Reflect the density at zero to respect the nonnegative domain.
+            estimates = [gaussian_kde(data.loc[data.dataset == group, feature])
+                         for group in range(2)]
+            densities = [estimate(grid) + estimate(-grid) for estimate in estimates]
+        else:
+            densities = [gaussian_kde(data.loc[data.dataset == group, feature])(grid)
+                         for group in range(2)]
+        peak = max(density.max() for density in densities)
+        features.append({"id": feature, "title": title,
+                         "shortTitle": {"cpg_density": "CpG density"}.get(feature, title),
+                         "limits": limits, "violinValues": grid.tolist(),
+                         "violinDensity": [(density / peak).tolist() for density in densities]})
+    return features
 
 
-def plot_definitions(data):
+def plot_definitions(data, features):
+    plots = [{"id": f"{x['id']}__{y['id']}", "title": f"{x['shortTitle']} × {y['shortTitle']}",
+              "x": x["id"], "y": y["id"], "xLabel": x["title"], "yLabel": y["title"],
+              "limits": [x["limits"], y["limits"]]}
+             for x, y in combinations(features, 2)]
     xy = data[["umap_1", "umap_2"]].to_numpy()
     centers = (xy.min(axis=0) + xy.max(axis=0)) / 2
     half_span = np.ptp(xy, axis=0).max() * 0.55
-    umap_limits = [[float(c - half_span), float(c + half_span)] for c in centers]
-    plots = [{
-        "id": "three_scalar_features", "title": "GC content, AT skew, and poly-A",
-        "x": "gc_content", "y": "at_skew", "color": "poly_a_length",
-        "xLabel": "GC content", "yLabel": "AT skew",
-        "limits": [[0.18, 0.86], [-0.9, 1.05]],
-    }]
-    plots.extend({
-        "id": f"kmer_{feature}", "title": f"K-mer composition · {title}",
-        "x": "umap_1", "y": "umap_2", "color": feature,
-        "xLabel": "UMAP 1", "yLabel": "UMAP 2", "limits": umap_limits,
-    } for feature, title in zip(SCALARS, TITLES))
-    for plot in plots:
-        plot["edges"], plot["binLabels"] = bin_definition(data[plot["color"]], plot["color"])
-        plot["colorLabel"] = TITLES[SCALARS.index(plot["color"])]
+    plots.append({"id": "kmer_umap", "title": "K-mer frequency",
+                  "x": "umap_1", "y": "umap_2", "xLabel": "UMAP 1", "yLabel": "UMAP 2",
+                  "limits": [[float(c - half_span), float(c + half_span)] for c in centers]})
     return plots
 
 
-def save_png(data, plot):
-    groups = data.dataset.to_numpy()
-    bins = np.searchsorted(plot["edges"], data[plot["color"]], side="right")
-    colors = np.array(COLORS)[groups * 3 + bins]
+def save_pngs(data, features, plots):
     order = np.random.default_rng(42).permutation(len(data))
-    fig, axes = plt.subplots(1, 3, figsize=(16, 7.4), sharex=True, sharey=True)
-    fig.subplots_adjust(left=0.065, right=0.98, bottom=0.29, top=0.79, wspace=0.20)
-    fig.suptitle(plot["title"], x=0.065, y=0.96, ha="left", fontsize=24, fontweight="bold")
-    for ax, group, title in zip(axes, (None, 0, 1), ("Overlay", *LABELS)):
-        indices = order if group is None else order[groups[order] == group]
-        ax.scatter(data[plot["x"]].iloc[indices], data[plot["y"]].iloc[indices],
-                   c=colors[indices], s=(2 * MARKER_RADIUS * 72 / 96)**2,
-                   alpha=ALPHA, linewidths=0)
-        ax.set(xlim=plot["limits"][0], ylim=plot["limits"][1], xlabel=plot["xLabel"])
-        ax.set_box_aspect(1)
-        ax.set_title(title, loc="left", fontsize=18, fontweight="bold", pad=14)
-        ax.tick_params(length=0, pad=7)
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-        ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
-        if plot["x"] == "gc_content":
-            ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-            ax.axhline(0, color="#CCD1D7", linewidth=0.8, zorder=0)
-    axes[0].set_ylabel(plot["yLabel"])
-    legend = fig.add_axes([0.23, 0.025, 0.58, 0.15])
-    legend.set_axis_off()
-    legend.text(0, 0.77, plot["colorLabel"], fontsize=16, va="center")
-    for j, label in enumerate(plot["binLabels"]):
-        legend.text(0.40 + j * 0.25, 0.77, label, ha="center", va="center")
-    for group, label in enumerate(LABELS):
-        y = 0.44 - group * 0.30
-        legend.text(0, y, label, va="center", fontweight="bold")
-        for j in range(3):
-            legend.scatter([0.40 + j * 0.25], [y], c=[COLORS[group * 3 + j]],
-                           s=110, alpha=ALPHA, linewidths=0)
-    legend.set(xlim=(-0.01, 1.02), ylim=(0, 1.1))
-    fig.savefig(OUTPUT / f"{plot['id']}.png", dpi=300)
+    rows = data.iloc[order]
+    colors = np.array(COLORS)[rows.dataset.to_numpy()]
+    fig, axes = plt.subplots(len(features), len(features), figsize=(14, 14))
+    fig.subplots_adjust(left=0.10, right=0.97, bottom=0.06, top=0.84, hspace=0.18, wspace=0.18)
+    fig.suptitle("Scalar feature matrix", fontsize=22)
+    fig.text(0.10, 0.94, "Tumor (orange), nontumor (blue), unselected (grey)")
+    for r, y in enumerate(features):
+        for c, x in enumerate(features):
+            ax = axes[r, c]
+            ax.set_box_aspect(1)
+            if r == c:
+                ax.set_xlim(0.4, 2.6)
+                for group in range(2):
+                    density = np.array(y["violinDensity"][group]) * 0.38
+                    ax.fill_betweenx(y["violinValues"], group + 1 - density, group + 1 + density,
+                                     color=COLORS[group], alpha=0.75)
+                ax.set_xticks([1, 2], LABELS)
+            else:
+                ax.scatter(rows[x["id"]], rows[y["id"]], c=colors if r > c else NEUTRAL,
+                           s=1.5, alpha=ALPHA, linewidths=0, rasterized=True)
+                ax.set_xlim(x["limits"])
+                ax.xaxis.set_major_locator(MaxNLocator(nbins=3, integer=x["id"] == "poly_a_length"))
+                if x["id"] == "gc_content":
+                    ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+                elif x["id"] == "cpg_density":
+                    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{100 * v:g}"))
+            ax.set_ylim(y["limits"])
+            ax.yaxis.set_major_locator(MaxNLocator(nbins=3, integer=y["id"] == "poly_a_length"))
+            if y["id"] == "gc_content":
+                ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+            elif y["id"] == "cpg_density":
+                ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{100 * v:g}"))
+            ax.tick_params(labelsize=9, length=0, labelbottom=False, labelleft=c == 0)
+            if c == 0:
+                ax.set_ylabel(y["title"] if y["id"] == "cpg_density" else y["shortTitle"])
+    # Shared x scales sit directly below the column headers, above the matrix.
+    for c, feature in enumerate(features):
+        box = axes[0, c].get_position()
+        axis = fig.add_axes([box.x0, box.y1 + 0.01, box.width, 0.001], frameon=False)
+        axis.set_xlim(feature["limits"])
+        axis.yaxis.set_visible(False)
+        axis.xaxis.tick_top()
+        axis.xaxis.set_label_position("top")
+        axis.xaxis.set_major_locator(MaxNLocator(nbins=3, integer=feature["id"] == "poly_a_length"))
+        if feature["id"] == "gc_content":
+            axis.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+        elif feature["id"] == "cpg_density":
+            axis.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{100 * v:g}"))
+        axis.tick_params(axis="x", labelsize=9, length=3)
+        axis.set_xlabel(feature["shortTitle"])
+    fig.savefig(OUTPUT / "scalar_matrix.png", dpi=200)
     plt.close(fig)
-    print(f"Saved {OUTPUT / (plot['id'] + '.png')}", flush=True)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5.5))
+    for ax, color, title in zip(axes, (colors, NEUTRAL), ("By dataset", "Linked selection")):
+        ax.scatter(rows.umap_1, rows.umap_2, c=color, s=2.5, alpha=ALPHA, linewidths=0)
+        ax.set(xlim=plots[-1]["limits"][0], ylim=plots[-1]["limits"][1],
+               xlabel="UMAP 1", ylabel="UMAP 2", title=title)
+        ax.set_aspect("equal")
+    fig.suptitle("K-mer frequency")
+    fig.tight_layout()
+    fig.savefig(OUTPUT / "kmer_umap.png", dpi=200)
+    plt.close(fig)
 
 
 def main():
     data = load_data()
     if not np.isfinite(data[[*SCALARS, "umap_1", "umap_2"]].to_numpy()).all():
-        raise ValueError("Combined-feature plots require finite scalar values and UMAP coordinates.")
-    plots = plot_definitions(data)
+        raise ValueError("Linked plots require finite scalar values and UMAP coordinates.")
+    features = feature_definitions(data)
+    plots = plot_definitions(data, features)
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    plt.rcParams.update({
-        "font.family": "DejaVu Sans", "font.size": 14, "axes.labelsize": 16,
-        "xtick.labelsize": 14, "ytick.labelsize": 14,
-        "axes.spines.top": False, "axes.spines.right": False,
-        "axes.edgecolor": "#A6ABB2", "text.color": "#202B38",
-        "axes.labelcolor": "#202B38",
-    })
-    for plot in plots:
-        save_png(data, plot)
+    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 11,
+                         "axes.spines.top": False, "axes.spines.right": False})
+    save_pngs(data, features, plots)
     columns = ["sequence_id", "dataset", *SCALARS, "umap_1", "umap_2",
                "motif_composition", "motif_rank"]
     order = np.random.default_rng(42).permutation(len(data))
     payload = {"columns": columns, "rows": data.iloc[order][columns].values.tolist(),
-               "plots": plots, "colors": COLORS, "motifColors": MOTIF_COLORS,
+               "plots": plots, "features": features, "defaultPlot": "gc_content__at_skew",
+               "colors": COLORS, "neutralColor": NEUTRAL, "selectedColor": SELECTED,
+               "motifColors": MOTIF_COLORS,
                "alpha": ALPHA, "radius": MARKER_RADIUS}
     template = Path("scripts/feature_shift_template.html").read_text()
     html = template.replace("__PLOT_DATA__", json.dumps(payload, separators=(",", ":"),

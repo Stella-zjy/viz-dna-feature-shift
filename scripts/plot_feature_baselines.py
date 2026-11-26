@@ -14,6 +14,7 @@ from matplotlib.ticker import MaxNLocator
 from matplotlib.lines import Line2D
 from matplotlib.colors import to_rgba
 from scipy.cluster.hierarchy import dendrogram, linkage
+from scipy.stats import gaussian_kde
 
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 LABELS = ("Tumor", "Nontumor")
@@ -24,6 +25,7 @@ FEATURES = (
     ("at_skew", "AT skew", "(A − T) / (A + T)"),
     ("gc_skew", "GC skew", "(G − C) / (G + C)"),
     ("poly_a_length", "Longest poly-A run", "Length (bp)"),
+    ("cpg_density", "CpG density", "CpG sites / 100 bp"),
 )
 
 
@@ -35,6 +37,8 @@ def save_figure(fig, name):
 
 def plot_scalar(frames, column, title, unit):
     values = [frame[column].dropna().to_numpy() for frame in frames]
+    if column == "cpg_density":
+        values = [v * 100 for v in values]
     fig, axes = plt.subplots(1, 2, figsize=(10, 5.5), sharey=True)
     fig.subplots_adjust(left=0.11, right=0.97, bottom=0.15, top=0.78, wspace=0.25)
     fig.suptitle(title, x=0.11, y=0.96, ha="left", fontsize=24, fontweight="bold")
@@ -51,11 +55,20 @@ def plot_scalar(frames, column, title, unit):
                 for line in artists["whiskers"][2*i:2*i+2] + artists["caps"][2*i:2*i+2]:
                     line.set(color=color)
         else:
-            artists = ax.violinplot(
-                values, positions=[1, 2], widths=0.75, points=300,
-                bw_method="scott", showmeans=False,
-                showmedians=False, showextrema=False,
-            )
+            if column == "cpg_density":
+                grid = np.linspace(0, max(v.max() for v in values), 300)
+                estimates = [gaussian_kde(v) for v in values]
+                densities = [estimate(grid) + estimate(-grid) for estimate in estimates]
+                peak = max(d.max() for d in densities)
+                artists = {"bodies": [ax.fill_betweenx(grid, i + 1 - d / peak * 0.375,
+                                                      i + 1 + d / peak * 0.375)
+                                      for i, d in enumerate(densities)]}
+            else:
+                artists = ax.violinplot(
+                    values, positions=[1, 2], widths=0.75, points=300,
+                    bw_method="scott", showmeans=False,
+                    showmedians=False, showextrema=False,
+                )
             for body, color in zip(artists["bodies"], COLORS):
                 body.set(facecolor=color, edgecolor=color, alpha=0.75)
 
@@ -73,6 +86,8 @@ def plot_scalar(frames, column, title, unit):
             ax.axhline(0, color="#9CA6B2", linewidth=0.8, linestyle="--", zorder=0)
         if column == "poly_a_length":
             ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+            ax.set_ylim(bottom=0)
+        if column == "cpg_density":
             ax.set_ylim(bottom=0)
     save_figure(fig, column)
 
@@ -180,7 +195,7 @@ def main():
     choices = [feature[0] for feature in FEATURES] + ["motif_composition", "kmer_composition"]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--feature", choices=["all", *choices], default="all",
-                        help="Feature to plot (default: all six).")
+                        help="Feature to plot (default: all seven).")
     args = parser.parse_args()
     selected = choices if args.feature == "all" else [args.feature]
     frames = [

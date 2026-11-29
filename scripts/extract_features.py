@@ -26,6 +26,7 @@ MOTIF_URL = (
     "JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt"
 )
 KMERS = ["".join(word) for word in product("ACGT", repeat=4)]
+P_VALUE_THRESHOLD = 1e-3
 N_FACTORS = 5
 FACTORS = [f"motif_factor_{i}" for i in range(1, N_FACTORS + 1)]
 
@@ -67,7 +68,7 @@ def scan_motifs(sequences, motifs):
     background = Background.from_uniform(Alphabet.dna())
     scanner = FIMO(
         both_strands=True,
-        threshold=1e-3,
+        threshold=P_VALUE_THRESHOLD,
         max_stored_scores=2 * sum(len(seq) for seq in sequences),
     )
     counts = np.zeros((len(sequences), len(motifs)), dtype=np.int32)
@@ -78,6 +79,28 @@ def scan_motifs(sequences, motifs):
         if (j + 1) % 100 == 0 or j + 1 == len(motifs):
             print(f"Scanned {j + 1}/{len(motifs)} motifs", flush=True)
     return counts
+
+
+def integer_pssms(motifs):
+    """Return FIMO's forward score matrices and, per motif, the lowest passing score.
+
+    FIMO sums integer-scaled log-odds and looks up a p-value that never rises
+    with the score, so a window matches exactly when its sum reaches the cutoff.
+    The reverse strand uses the matrix flipped along both axes.
+    """
+    background = Background.from_uniform(Alphabet.dna())
+    matrices, cutoffs = [], []
+    for motif in motifs:
+        pssm = motif.build_pssm(background)  # The arguments FIMO.score_motif uses.
+        matrix, pvalues = np.array(pssm.matrix), np.array(pssm.pvalues)
+        if (not np.array_equal(matrix, np.round(matrix)) or matrix.min() < 0
+                or np.any(np.diff(pvalues) > 0) or not np.array_equal(
+                    np.array(pssm.reverse_complement().matrix), matrix[::-1, ::-1])):
+            raise ValueError(f"{motif.accession.decode()}: unexpected FIMO score scaling")
+        passing = np.flatnonzero(pvalues < P_VALUE_THRESHOLD)
+        cutoffs.append(int(passing[0]) if passing.size else int(matrix.max(axis=1).sum()) + 1)
+        matrices.append(matrix.astype(np.int64))
+    return matrices, cutoffs
 
 
 def factorize(densities):
@@ -173,7 +196,7 @@ def main():
         "inputs_sha256": {f"{d}.csv": sha256(DATA_DIR / f"{d}.csv") for d in DATASETS},
         "script_sha256": sha256(Path(__file__)),
         "motif_source": MOTIF_URL, "motif_file_sha256": sha256(MOTIF_FILE),
-        "motif_count": len(motifs), "motif_pvalue_threshold": 0.001,
+        "motif_count": len(motifs), "motif_pvalue_threshold": P_VALUE_THRESHOLD,
         "both_strands": True, "scan_background": dict.fromkeys("ACGT", 0.25),
         "motif_reader_pseudocount": 0.1,
         "terminal_window_fix": "Append one unscorable N for pymemesuite 0.1.0a4",

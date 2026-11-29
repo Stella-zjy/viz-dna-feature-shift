@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 
 from extract_features import (
-    KMERS, MOTIF_FILE, factorize, kmer_features, read_motifs, scalar_features, scan_motifs,
+    KMERS, MOTIF_FILE, factorize, integer_pssms, kmer_features, read_motifs, scalar_features,
+    scan_motifs,
 )
 
 
@@ -42,6 +43,25 @@ class FeatureTests(unittest.TestCase):
         # Arnt's CACGTG match is palindromic: one match on each strand.
         counts = scan_motifs(["CACGTG", "ACACGTG", "CACGTGCACGTG", "TTTTTTTT"], [motif])
         np.testing.assert_array_equal(counts[:, 0], [2, 2, 4, 0])
+
+    def test_integer_pssm_cutoffs_reproduce_fimo(self):
+        # feature_shift_dynamic.html scans with these matrices and cutoffs.
+        motifs = read_motifs(MOTIF_FILE)
+        rng = np.random.default_rng(0)
+        sequences = ["".join(rng.choice(list("ACGT"), 200)) for _ in range(8)] + ["CACGTG"]
+        matrices, cutoffs = integer_pssms(motifs)
+        counts = np.zeros((len(sequences), len(motifs)), dtype=np.int64)
+        for i, sequence in enumerate(sequences):
+            codes = np.array(["ACGT".index(base) for base in sequence])
+            for j, (matrix, cutoff) in enumerate(zip(matrices, cutoffs)):
+                width = len(matrix)
+                if width > len(codes):
+                    continue
+                windows = codes[np.arange(len(codes) - width + 1)[:, None] + np.arange(width)]
+                for strand in (matrix, matrix[::-1, ::-1]):
+                    counts[i, j] += (strand[np.arange(width), windows].sum(axis=1) >= cutoff).sum()
+        self.assertGreater(counts.sum(), 1000)
+        np.testing.assert_array_equal(counts, scan_motifs(sequences, motifs))
 
     def test_nmf_scaling_and_zero_rows(self):
         # Five disjoint motif programs have a known exact nonnegative model.

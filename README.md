@@ -123,3 +123,26 @@ UMAP coordinates are embedded; no network connection is needed.
 
 The three-column layout fits a 1366×768 laptop viewport; narrower windows stack
 panels so plots and controls remain usable.
+
+### Upload variant
+
+The same run also saves `figures/joint/feature_shift_dynamic.html`: the dashboard
+above plus a **Datasets** panel. It has its own template
+(`scripts/feature_shift_dynamic_template.html`, a copy that can redraw with new data),
+so `feature_shift.html` is unaffected. It opens with `tumor_neuron.csv` and
+`nontumor_neuron.csv` (the cached results above, embedded). Drop a CSV with a
+`sequence` column onto either dataset, or choose one, then click **Generate plots**;
+everything is recomputed in the browser in a few seconds and the sequences stay
+on your computer.
+
+- Scalars, CpG density, and 4-mer frequencies use the same definitions and match
+  the Python values exactly.
+- Motif matches use FIMO's integer score matrices and p ≤ 0.001 score cutoffs,
+  exported from pymemesuite (`integer_pssms`), so counts equal FIMO's. Densities
+  are projected onto the five saved NMF factors (`motif_loadings.csv`) with
+  nonnegative least squares, so factor numbers keep their meaning across uploads;
+  per-sequence bars use the same pooled Ward ordering.
+- The k-mer UMAP is refit with umap-js (same neighbours, minimum distance, and
+  seed), downloaded from jsDelivr when needed. Layouts differ from umap-learn's.
+- Dataset names come from the file names. Sequences are upper-cased and must
+  contain only A/C/G/T.

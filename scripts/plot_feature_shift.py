@@ -1,5 +1,6 @@
-"""Create the pairwise matrix, standalone k-mer UMAP, and offline linked dashboard."""
+"""Create the pairwise matrix, standalone k-mer UMAP, offline linked dashboard, and its upload variant."""
 
+import base64
 import json
 from itertools import combinations
 from pathlib import Path
@@ -14,6 +15,8 @@ import pandas as pd
 from scipy.cluster.hierarchy import dendrogram, linkage
 from scipy.stats import gaussian_kde
 
+from extract_features import MOTIF_FILE, integer_pssms, read_motifs
+
 DATASETS = ("tumor_neuron", "nontumor_neuron")
 LABELS = ("Tumor", "Nontumor")
 SCALARS = ("gc_content", "at_skew", "gc_skew", "poly_a_length", "cpg_density")
@@ -26,6 +29,9 @@ MOTIF_COLORS = ("#614124", "#CC704B", "#E8C07D", "#9FC088", "#657B8A")
 ALPHA = 0.5
 MARKER_RADIUS = 1.15  # Main-panel marker radius in CSS pixels.
 OUTPUT = Path("figures/joint")
+# Same settings as plot_feature_baselines.plot_kmer; umap-js stands in for umap-learn.
+UMAP_SETTINGS = {"nNeighbors": 15, "minDist": 0.1, "seed": 42,
+                 "script": "https://cdn.jsdelivr.net/npm/umap-js@1.4.0/lib/umap-js.min.js"}
 
 
 def load_data():
@@ -158,6 +164,27 @@ def save_pngs(data, features, plots):
     plt.close(fig)
 
 
+def browser_resources():
+    """Default sequences, FIMO-equivalent motif matrices, and saved factor loadings."""
+    motifs = read_motifs(MOTIF_FILE)
+    loadings = pd.read_csv("data/feature_details/motif_loadings.csv", index_col="factor")
+    if list(loadings.columns) != [motif.accession.decode() for motif in motifs]:
+        raise ValueError("Motif loadings must list motifs in the motif file's order.")
+    matrices, cutoffs = integer_pssms(motifs)
+    return {
+        "defaults": [{"name": f"{name}.csv", "label": label,
+                      "sequences": pd.read_csv(Path("data") / f"{name}.csv").sequence.tolist()}
+                     for name, label in zip(DATASETS, LABELS)],
+        "motifWidths": [len(matrix) for matrix in matrices], "motifCutoffs": cutoffs,
+        "motifMatrix": base64.b64encode(np.concatenate(matrices).astype("<u2").tobytes()).decode(),
+        "loadings": loadings.to_numpy().tolist(), "umap": UMAP_SETTINGS,
+    }
+
+
+def to_script_json(value):
+    return json.dumps(value, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+
+
 def main():
     data = load_data()
     if not np.isfinite(data[[*SCALARS, "umap_1", "umap_2"]].to_numpy()).all():
@@ -177,10 +204,17 @@ def main():
                "motifColors": MOTIF_COLORS,
                "alpha": ALPHA, "radius": MARKER_RADIUS}
     template = Path("scripts/feature_shift_template.html").read_text()
-    html = template.replace("__PLOT_DATA__", json.dumps(payload, separators=(",", ":"),
-                                                       allow_nan=False).replace("<", "\\u003c"))
+    html = template.replace("__PLOT_DATA__", to_script_json(payload))
     (OUTPUT / "feature_shift.html").write_text(html)
     print(f"Saved {OUTPUT / 'feature_shift.html'}", flush=True)
+    # The upload variant has its own template so the static dashboard stays unchanged.
+    dynamic = (f'<script type="application/json" id="dynamic-resources">'
+               f'{to_script_json(browser_resources())}</script>\n'
+               f'<script>\n{Path("scripts/feature_shift_dynamic.js").read_text()}</script>\n')
+    template = Path("scripts/feature_shift_dynamic_template.html").read_text()
+    html = template.replace("__PLOT_DATA__", to_script_json({**payload, "labels": LABELS}))
+    (OUTPUT / "feature_shift_dynamic.html").write_text(html.replace("__DYNAMIC__\n", dynamic))
+    print(f"Saved {OUTPUT / 'feature_shift_dynamic.html'}", flush=True)
 
 
 if __name__ == "__main__":

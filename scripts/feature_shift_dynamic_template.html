@@ -178,7 +178,7 @@ function renderDashboard(data){
   [false,true].forEach(linked=>{const panel=document.createElement('div'),heading=document.createElement('h3');heading.textContent=linked?'Linked selection':'By dataset';panel.append(heading);document.getElementById('umaps').append(panel);mini(panel,data.plots.at(-1),linked,undefined,undefined,undefined,true);});
   const circles=data.rows.map(row=>{
     const c=node('circle',{r:data.radius,fill:data.colors[row[index.dataset]],'fill-opacity':data.alpha});
-    c.append(node('title',{},`${names[row[index.dataset]]} (${row[index.sequence_id]})\nGC ${(row[index.gc_content]*100).toFixed(1)}%\nAT skew ${row[index.at_skew].toFixed(3)}\nGC skew ${row[index.gc_skew].toFixed(3)}\nPoly-A length ${row[index.poly_a_length]} bp\nCpG density ${(row[index.cpg_density]*100).toFixed(2)} sites / 100 bp`));points.append(c);return c;
+    c.append(node('title',{},`${names[row[index.dataset]]} (${row[index.sequence_id]})\nGC ${(row[index.gc_content]*100).toFixed(1)}%\nAT skew ${row[index.at_skew].toFixed(3)}\nGC skew ${row[index.gc_skew].toFixed(3)}\nPoly-A length ${row[index.poly_a_length]} bp\nCpG density ${row[index.cpg_density].toFixed(3)}`));points.append(c);return c;
   });
   const motifPanels=names.map(()=>{
     const panel=document.createElement('section');
@@ -192,7 +192,8 @@ function renderDashboard(data){
     canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
     const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);return {ctx,w,h};
   }
-  function format(v,feature){return feature==='gc_content'?`${Math.round(v*100)}%`:Number((feature==='cpg_density'?v*100:v).toFixed(2)).toString();}
+  // CpG density is shown per base (N_CG / L), so it needs a third decimal.
+  function format(v,feature){return feature==='gc_content'?`${Math.round(v*100)}%`:Number(v.toFixed(feature==='cpg_density'?3:2)).toString();}
   function axisFraction(value,limits){
     return (value-limits[0])/(limits[1]-limits[0]);
   }
@@ -295,14 +296,14 @@ function renderDashboard(data){
       axis.append(label);
     }
   }
-  // Definitions match extract_features.py; CpG density is shown per 100 bp, as on its axes.
+  // Definitions match extract_features.py; this page plots CpG density per base, as stored.
   const frac=(top,bottom)=>`<mfrac><mrow>${top}</mrow><mrow>${bottom}</mrow></mfrac>`,pair=(a,op,b)=>`<mi>${a}</mi><mo>${op}</mo><mi>${b}</mi>`;
   const formulas={
     gc_content:`<math displaystyle="true">${frac(pair('G','+','C'),'<mi>L</mi>')}</math>`,
     at_skew:`<math displaystyle="true">${frac(pair('A','−','T'),pair('A','+','T'))}</math>`,
     gc_skew:`<math displaystyle="true">${frac(pair('G','−','C'),pair('G','+','C'))}</math>`,
     poly_a_length:'<span>Longest run of A bases (bp; 0 if none)</span>',
-    cpg_density:`<math displaystyle="true"><mn>100</mn><mo>×</mo>${frac('<msub><mi>N</mi><mtext>CG</mtext></msub>','<mi>L</mi>')}</math>`,
+    cpg_density:`<math displaystyle="true">${frac('<msub><mi>N</mi><mtext>CG</mtext></msub>','<mi>L</mi>')}</math>`,
   };
   function drawFormulas(){
     const row=(name,body)=>`<div class="formula"><span class="formula-name">${name}</span><span>=</span>${body}</div>`;

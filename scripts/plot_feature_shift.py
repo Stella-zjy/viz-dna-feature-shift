@@ -181,6 +181,16 @@ def browser_resources():
     }
 
 
+def dynamic_payload(payload):
+    """Upload-page data: CpG density is plotted per base there, so its label has no unit."""
+    features = [{**feature, "title": feature["shortTitle"]} if feature["id"] == "cpg_density"
+                else feature for feature in payload["features"]]
+    titles = {feature["id"]: feature["title"] for feature in features}
+    plots = [{**plot, "xLabel": titles.get(plot["x"], plot["xLabel"]),
+              "yLabel": titles.get(plot["y"], plot["yLabel"])} for plot in payload["plots"]]
+    return {**payload, "features": features, "plots": plots, "labels": LABELS}
+
+
 def to_script_json(value):
     return json.dumps(value, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
@@ -212,7 +222,7 @@ def main():
                f'{to_script_json(browser_resources())}</script>\n'
                f'<script>\n{Path("scripts/feature_shift_dynamic.js").read_text()}</script>\n')
     template = Path("scripts/feature_shift_dynamic_template.html").read_text()
-    html = template.replace("__PLOT_DATA__", to_script_json({**payload, "labels": LABELS}))
+    html = template.replace("__PLOT_DATA__", to_script_json(dynamic_payload(payload)))
     (OUTPUT / "feature_shift_dynamic.html").write_text(html.replace("__DYNAMIC__\n", dynamic))
     print(f"Saved {OUTPUT / 'feature_shift_dynamic.html'}", flush=True)
 

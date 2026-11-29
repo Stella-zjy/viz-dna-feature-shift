@@ -146,3 +146,5 @@ on your computer.
   seed), downloaded from jsDelivr when needed. Layouts differ from umap-learn's.
 - Dataset names come from the file names. Sequences are upper-cased and must
   contain only A/C/G/T.
+- CpG density is plotted per base, as stored (`N_CG / L`, labelled "CpG density"),
+  rather than per 100 bp as in `feature_shift.html`.

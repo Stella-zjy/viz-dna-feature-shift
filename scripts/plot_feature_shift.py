@@ -165,11 +165,12 @@ def save_pngs(data, features, plots):
 
 
 def browser_resources():
-    """Default sequences, FIMO-equivalent motif matrices, and saved factor loadings."""
+    """Default sequences, FIMO-equivalent motif matrices, and the NMF settings used for the cached
+    factors, which the page refits to whichever datasets it is given."""
     motifs = read_motifs(MOTIF_FILE)
-    loadings = pd.read_csv("data/feature_details/motif_loadings.csv", index_col="factor")
-    if list(loadings.columns) != [motif.accession.decode() for motif in motifs]:
-        raise ValueError("Motif loadings must list motifs in the motif file's order.")
+    nmf = json.loads(Path("data/feature_details/metadata.json").read_text())["nmf"]
+    if nmf["init"] != "nndsvda":
+        raise ValueError("The upload page reproduces NMF with init='nndsvda' only.")
     matrices, cutoffs = integer_pssms(motifs)
     return {
         "defaults": [{"name": f"{name}.csv", "label": label,
@@ -177,7 +178,9 @@ def browser_resources():
                      for name, label in zip(DATASETS, LABELS)],
         "motifWidths": [len(matrix) for matrix in matrices], "motifCutoffs": cutoffs,
         "motifMatrix": base64.b64encode(np.concatenate(matrices).astype("<u2").tobytes()).decode(),
-        "loadings": loadings.to_numpy().tolist(), "umap": UMAP_SETTINGS,
+        "nmf": {"components": nmf["components"], "seed": nmf["seed"],
+                "maxIter": nmf["max_iter"], "tol": nmf["tol"]},
+        "umap": UMAP_SETTINGS,
     }
 
 

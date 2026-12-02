@@ -138,10 +138,13 @@ on your computer.
 - Scalars, CpG density, and 4-mer frequencies use the same definitions and match
   the Python values exactly.
 - Motif matches use FIMO's integer score matrices and p ≤ 0.001 score cutoffs,
-  exported from pymemesuite (`integer_pssms`), so counts equal FIMO's. Densities
-  are projected onto the five saved NMF factors (`motif_loadings.csv`) with
-  nonnegative least squares, so factor numbers keep their meaning across uploads;
-  per-sequence bars use the same pooled Ward ordering.
+  exported from pymemesuite (`integer_pssms`), so counts equal FIMO's. Five NMF
+  factors are then refitted to both datasets together, using the settings recorded
+  in `metadata.json` (scikit-learn's `nndsvda` start and coordinate-descent solver,
+  ported to JavaScript). On the default datasets this reproduces `motif_weights.csv`
+  and `motif_loadings.csv`. Each upload gets its own factors, so factor numbers are
+  not comparable across uploads or with `feature_shift.html`. Per-sequence bars use
+  the same pooled Ward ordering.
 - The k-mer UMAP is refit with umap-js (same neighbours, minimum distance, and
   seed), downloaded from jsDelivr when needed. Layouts differ from umap-learn's.
 - Dataset names come from the file names. Sequences are upper-cased and must

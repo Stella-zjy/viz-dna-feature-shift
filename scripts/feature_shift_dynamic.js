@@ -5,7 +5,7 @@
   const resources = JSON.parse(document.getElementById('dynamic-resources').textContent);
   const defaultPayload = JSON.parse(document.getElementById('plot-data').textContent);
   const SCALARS = defaultPayload.features.map(feature => feature.id);
-  const N_FACTORS = resources.loadings.length;
+  const N_FACTORS = resources.nmf.components;
   const N_MOTIFS = resources.motifWidths.length;
   const KMER_DIM = 256;
   const BASE_CODES = {A: 0, C: 1, G: 2, T: 3};
@@ -15,7 +15,6 @@
   const motifOffsets = new Int32Array(N_MOTIFS + 1);
   resources.motifWidths.forEach((width, m) => { motifOffsets[m + 1] = motifOffsets[m] + width; });
   const motifCutoffs = Int32Array.from(resources.motifCutoffs);
-  const loadings = Float64Array.from(resources.loadings.flat());  // factor-major, N_FACTORS × N_MOTIFS
 
   function mulberry32(seed) {
     return () => {
@@ -113,11 +112,10 @@
   function stopWorkers() { activeWorkers.forEach(worker => worker.terminate()); activeWorkers.clear(); }
 
   // Integer FIMO scan (extract_features.integer_pssms): a window matches when its score reaches
-  // the motif's cutoff. Each worker returns, per sequence, its total matches and H·x for its
-  // motifs, where x holds matches per 100 bp, as in extract_features.main.
+  // the motif's cutoff. Each worker returns the nonzero match counts of its motifs, motif by motif.
   const SCAN_WORKER = `onmessage = ({data: d}) => {
-    const {codes, starts, matrix, offsets, cutoffs, loadings, nFactors, nMotifs} = d;
-    const n = starts.length - 1, projection = new Float64Array(n * nFactors), totals = new Int32Array(n);
+    const {codes, starts, matrix, offsets, cutoffs, nMotifs} = d;
+    const n = starts.length - 1, rows = [], counts = [], ends = [0];
     let unreported = 0;
     for (let m = d.first; m < nMotifs; m += d.step) {
       const row0 = offsets[m], w = offsets[m + 1] - row0, cutoff = cutoffs[m];
@@ -143,31 +141,43 @@
           while (k < w && score + bestR[k] >= cutoff) score += rev[k * 4 + codes[p + k++]];
           if (k === w && score >= cutoff) count++;
         }
-        if (count) {
-          totals[i] += count;
-          const density = 100 * count / (end - start);
-          for (let f = 0; f < nFactors; f++) projection[i * nFactors + f] += loadings[f * nMotifs + m] * density;
-        }
+        if (count) { rows.push(i); counts.push(count); }
       }
+      ends.push(rows.length);
       if (++unreported === 4) { postMessage({type: 'progress', motifs: unreported}); unreported = 0; }
     }
     postMessage({type: 'progress', motifs: unreported});
-    postMessage({type: 'done', projection, totals}, [projection.buffer, totals.buffer]);
+    const sequence = Int32Array.from(rows), matches = Int32Array.from(counts), motifEnds = Int32Array.from(ends);
+    postMessage({type: 'done', sequence, matches, motifEnds}, [sequence.buffer, matches.buffer, motifEnds.buffer]);
   };`;
 
+  // Returns motif matches per 100 bp (extract_features.main's NMF input) as a sparse
+  // sequences × motifs matrix stored by motif, plus each sequence's total match count.
   async function scanMotifs(codes, starts, onProgress) {
     const threads = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
-    const n = starts.length - 1, projection = new Float64Array(n * N_FACTORS), totals = new Int32Array(n);
+    const n = starts.length - 1;
     let scanned = 0;
     const parts = await Promise.all(Array.from({length: threads}, (_, first) => startWorker(SCAN_WORKER, {
-      codes, starts, matrix: motifMatrix, offsets: motifOffsets, cutoffs: motifCutoffs, loadings,
-      nFactors: N_FACTORS, nMotifs: N_MOTIFS, first, step: threads,
+      codes, starts, matrix: motifMatrix, offsets: motifOffsets, cutoffs: motifCutoffs, nMotifs: N_MOTIFS, first, step: threads,
     }, ({motifs}) => { scanned += motifs; onProgress(scanned / N_MOTIFS); })));
-    parts.forEach(part => {
-      part.projection.forEach((v, i) => { projection[i] += v; });
-      part.totals.forEach((v, i) => { totals[i] += v; });
-    });
-    return {projection, totals};
+    // Motif m was the (m / threads | 0)-th motif of worker m % threads.
+    const part = m => parts[m % threads], local = m => m / threads | 0;
+    const colPtr = new Int32Array(N_MOTIFS + 1);
+    for (let m = 0; m < N_MOTIFS; m++) {
+      const {motifEnds} = part(m), l = local(m);
+      colPtr[m + 1] = colPtr[m] + motifEnds[l + 1] - motifEnds[l];
+    }
+    const rowIdx = new Int32Array(colPtr[N_MOTIFS]), values = new Float64Array(colPtr[N_MOTIFS]), totals = new Int32Array(n);
+    for (let m = 0; m < N_MOTIFS; m++) {
+      const {sequence, matches, motifEnds} = part(m), l = local(m);
+      for (let p = motifEnds[l], q = colPtr[m]; p < motifEnds[l + 1]; p++, q++) {
+        const i = sequence[p];
+        rowIdx[q] = i;
+        totals[i] += matches[p];
+        values[q] = 100 * matches[p] / (starts[i + 1] - starts[i]);
+      }
+    }
+    return {matrix: {colPtr, rowIdx, values, n, m: N_MOTIFS}, totals};
   }
 
   // Shared k-mer UMAP with plot_feature_baselines.plot_kmer's settings, via umap-js. The library
@@ -209,48 +219,216 @@
   }
 
   // ---------- Motif factors ----------
-  function invert(matrix) {
-    const size = matrix.length, a = matrix.map((row, i) => [...row, ...row.map((_, j) => +(i === j))]);
-    for (let col = 0; col < size; col++) {
-      let pivot = col;
-      for (let r = col + 1; r < size; r++) if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
-      [a[col], a[pivot]] = [a[pivot], a[col]];
-      const scale = a[col][col];
-      a[col] = a[col].map(v => v / scale);
-      for (let r = 0; r < size; r++) if (r !== col) {
-        const factor = a[r][col];
-        a[r] = a[r].map((v, j) => v - factor * a[col][j]);
+  // extract_features.factorize in JavaScript: scikit-learn's NMF with init="nndsvda", its default
+  // coordinate-descent solver and no regularisation, then the same rescaling. X (sequences ×
+  // motifs, matches per 100 bp) is sparse and stored by motif. Self-contained, so it runs in a worker.
+  function fitNmf({colPtr, rowIdx, values, n, m}, {components: k, seed, maxIter, tol}, onProgress = () => {}) {
+    // X·a for a (m × c) and Xᵀ·b for b (n × c); all matrices are row-major Float64Arrays.
+    const times = (a, c) => {
+      const out = new Float64Array(n * c);
+      for (let j = 0; j < m; j++) for (let p = colPtr[j]; p < colPtr[j + 1]; p++) {
+        const i = rowIdx[p], v = values[p];
+        for (let r = 0; r < c; r++) out[i * c + r] += v * a[j * c + r];
       }
+      return out;
+    };
+    const timesT = (b, c) => {
+      const out = new Float64Array(m * c);
+      for (let j = 0; j < m; j++) for (let p = colPtr[j]; p < colPtr[j + 1]; p++) {
+        const i = rowIdx[p], v = values[p];
+        for (let r = 0; r < c; r++) out[j * c + r] += v * b[i * c + r];
+      }
+      return out;
+    };
+    const gram = (a, rows, c) => {  // aᵀa
+      const out = new Float64Array(c * c);
+      for (let i = 0; i < rows; i++) for (let r = 0; r < c; r++) for (let s = 0; s < c; s++) out[r * c + s] += a[i * c + r] * a[i * c + s];
+      return out;
+    };
+
+    // numpy.random.RandomState(seed).normal(size=count): MT19937 and the legacy polar method.
+    function numpyNormal(count) {
+      const mt = new Uint32Array(624), out = new Float64Array(count);
+      let index = 624, spare = null;
+      mt[0] = seed >>> 0;
+      for (let i = 1; i < 624; i++) mt[i] = Math.imul(1812433253, mt[i - 1] ^ mt[i - 1] >>> 30) + i;
+      const next = () => {
+        if (index === 624) {
+          for (let i = 0; i < 624; i++) {
+            const y = mt[i] & 0x80000000 | mt[(i + 1) % 624] & 0x7fffffff;
+            mt[i] = mt[(i + 397) % 624] ^ y >>> 1 ^ (y & 1 ? 0x9908b0df : 0);
+          }
+          index = 0;
+        }
+        let y = mt[index++];
+        y ^= y >>> 11; y ^= y << 7 & 0x9d2c5680; y ^= y << 15 & 0xefc60000; y ^= y >>> 18;
+        return y >>> 0;
+      };
+      const uniform = () => ((next() >>> 5) * 67108864 + (next() >>> 6)) / 9007199254740992;
+      for (let c = 0; c < count; c++) {
+        if (spare !== null) { out[c] = spare; spare = null; continue; }
+        let x1, x2, r2;
+        do { x1 = 2 * uniform() - 1; x2 = 2 * uniform() - 1; r2 = x1 * x1 + x2 * x2; } while (r2 >= 1 || r2 === 0);
+        const f = Math.sqrt(-2 * Math.log(r2) / r2);
+        spare = f * x1; out[c] = f * x2;
+      }
+      return out;
     }
-    return a.map(row => row.slice(size));
+
+    // Orthonormal basis (rows × min(rows, c)) for the columns of a, by Householder QR.
+    function orth(a, rows, c) {
+      const p = Math.min(rows, c), work = Float64Array.from(a), reflectors = [];
+      for (let j = 0; j < p; j++) {
+        let norm = 0;
+        for (let i = j; i < rows; i++) norm += work[i * c + j] ** 2;
+        norm = Math.sqrt(norm);
+        if (norm === 0) { reflectors.push(null); continue; }
+        const h = new Float64Array(rows - j);
+        for (let i = j; i < rows; i++) h[i - j] = work[i * c + j];
+        h[0] += h[0] < 0 ? -norm : norm;
+        let hh = 0;
+        for (const v of h) hh += v * v;
+        for (let col = j + 1; col < c; col++) {
+          let dot = 0;
+          for (let i = j; i < rows; i++) dot += h[i - j] * work[i * c + col];
+          const f = 2 * dot / hh;
+          for (let i = j; i < rows; i++) work[i * c + col] -= f * h[i - j];
+        }
+        reflectors.push([h, hh]);
+      }
+      const q = new Float64Array(rows * p);
+      for (let i = 0; i < p; i++) q[i * p + i] = 1;
+      for (let j = p - 1; j >= 0; j--) {
+        if (!reflectors[j]) continue;
+        const [h, hh] = reflectors[j];
+        for (let col = 0; col < p; col++) {
+          let dot = 0;
+          for (let i = j; i < rows; i++) dot += h[i - j] * q[i * p + col];
+          const f = 2 * dot / hh;
+          for (let i = j; i < rows; i++) q[i * p + col] -= f * h[i - j];
+        }
+      }
+      return q;
+    }
+
+    // Eigenpairs of a small symmetric matrix by cyclic Jacobi rotations, largest first.
+    function symmetricEigen(matrix, p) {
+      const a = Float64Array.from(matrix), vectors = new Float64Array(p * p);
+      for (let i = 0; i < p; i++) vectors[i * p + i] = 1;
+      let scale = 0;
+      for (const v of a) scale += v * v;
+      const rotate = (array, x0, y0, stride, cos, sin) => {
+        for (let r = 0; r < p; r++) {
+          const x = array[x0 + r * stride], y = array[y0 + r * stride];
+          array[x0 + r * stride] = cos * x - sin * y; array[y0 + r * stride] = sin * x + cos * y;
+        }
+      };
+      for (let sweep = 0; sweep < 100; sweep++) {
+        let off = 0;
+        for (let i = 0; i < p; i++) for (let j = i + 1; j < p; j++) off += a[i * p + j] ** 2;
+        if (off <= 1e-32 * scale) break;
+        for (let i = 0; i < p - 1; i++) for (let j = i + 1; j < p; j++) {
+          const aij = a[i * p + j];
+          if (aij === 0) continue;
+          const theta = (a[j * p + j] - a[i * p + i]) / (2 * aij);
+          const t = (theta < 0 ? -1 : 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+          const cos = 1 / Math.sqrt(t * t + 1), sin = t * cos;
+          rotate(a, i, j, p, cos, sin);            // columns i and j
+          rotate(a, i * p, j * p, 1, cos, sin);    // rows i and j
+          rotate(vectors, i, j, p, cos, sin);
+        }
+      }
+      const order = [...Array(p).keys()].sort((x, y) => a[y * p + y] - a[x * p + x]);
+      return order.map(i => ({value: a[i * p + i], vector: Float64Array.from({length: p}, (_, r) => vectors[r * p + i])}));
+    }
+
+    // Start: NNDSVD of scikit-learn's randomized_svd(X, k, random_state=seed): 10 oversamples,
+    // LU-normalised power iterations, and Xᵀ in place of X when there are fewer sequences than
+    // motifs. Normalising only changes the basis, not the subspace, so QR is used throughout.
+    const transpose = n < m, rowsA = transpose ? m : n, colsA = transpose ? n : m;
+    const timesA = (b, c) => transpose ? timesT(b, c) : times(b, c);
+    const timesAt = (b, c) => transpose ? times(b, c) : timesT(b, c);
+    let width = k + 10, q = numpyNormal(colsA * width);
+    for (let it = k < 0.1 * Math.min(n, m) ? 7 : 4; it > 0; it--) {
+      q = orth(timesA(q, width), rowsA, width); width = Math.min(rowsA, width);
+      q = orth(timesAt(q, width), colsA, width); width = Math.min(colsA, width);
+    }
+    q = orth(timesA(q, width), rowsA, width); width = Math.min(rowsA, width);
+    const atq = timesAt(q, width);  // (QᵀA)ᵀ, colsA × width
+    const triplets = symmetricEigen(gram(atq, colsA, width), width).slice(0, k).map(({value, vector}) => {
+      const s = Math.sqrt(Math.max(value, 0));
+      const left = Float64Array.from({length: rowsA}, (_, i) => vector.reduce((sum, u, a) => sum + q[i * width + a] * u, 0));
+      const right = Float64Array.from({length: colsA}, (_, c) => s > 0 ? vector.reduce((sum, u, a) => sum + atq[c * width + a] * u, 0) / s : 0);
+      return transpose ? {s, u: right, v: left} : {s, u: left, v: right};
+    });
+    const W = new Float64Array(n * k), H = new Float64Array(k * m);
+    const norm = v => Math.sqrt(v.reduce((sum, z) => sum + z * z, 0));
+    triplets.forEach(({s, u, v}, j) => {
+      let wCol, hRow, scale;
+      if (j === 0) { wCol = u.map(Math.abs); hRow = v.map(Math.abs); scale = Math.sqrt(s); }
+      else {
+        const pos = x => x.map(z => Math.max(z, 0)), neg = x => x.map(z => Math.max(-z, 0));
+        const [up, vp, un, vn] = [pos(u), pos(v), neg(u), neg(v)];
+        const mp = norm(up) * norm(vp), mn = norm(un) * norm(vn);
+        const [us, vs, sigma] = mp > mn ? [up, vp, mp] : [un, vn, mn];
+        const nu = norm(us), nv = norm(vs);
+        wCol = us.map(z => z / nu); hRow = vs.map(z => z / nv); scale = Math.sqrt(s * sigma);
+      }
+      for (let i = 0; i < n; i++) W[i * k + j] = scale * wCol[i];
+      for (let c = 0; c < m; c++) H[j * m + c] = scale * hRow[c];
+    });
+    // nndsvda: entries below 1e-6 become the mean of X.
+    let sum = 0;
+    for (const v of values) sum += v;
+    const mean = sum / (n * m);
+    for (const array of [W, H]) for (let i = 0; i < array.length; i++) if (!(array[i] >= 1e-6)) array[i] = mean;
+
+    // Coordinate descent (sklearn _update_cdnmf_fast) on W, then on Hᵀ, until the projected-
+    // gradient violation falls to tol times the first iteration's.
+    const Ht = new Float64Array(m * k);
+    for (let t = 0; t < k; t++) for (let c = 0; c < m; c++) Ht[c * k + t] = H[t * m + c];
+    function update(w, rows, hht, xht) {
+      let violation = 0;
+      for (let t = 0; t < k; t++) {
+        const hess = hht[t * k + t];
+        for (let i = 0; i < rows; i++) {
+          let grad = -xht[i * k + t];
+          for (let r = 0; r < k; r++) grad += hht[t * k + r] * w[i * k + r];
+          const value = w[i * k + t];
+          violation += Math.abs(value === 0 ? Math.min(0, grad) : grad);
+          if (hess !== 0) w[i * k + t] = Math.max(value - grad / hess, 0);
+        }
+      }
+      return violation;
+    }
+    let iterations = 0, first = 0, ratio = 1;
+    while (iterations < maxIter) {
+      iterations++;
+      const violation = update(W, n, gram(Ht, m, k), times(Ht, k)) + update(Ht, m, gram(W, n, k), timesT(W, k));
+      if (iterations === 1) first = violation;
+      if (first === 0) break;
+      ratio = violation / first;
+      if (iterations % 5 === 0) onProgress(Math.min(1, Math.max(0, Math.log(ratio) / Math.log(tol))));
+      if (ratio <= tol) break;
+    }
+
+    // Loadings sum to 1 per factor, with weights scaled to keep W·H unchanged.
+    const loadings = new Float64Array(k * m);
+    for (let t = 0; t < k; t++) {
+      let scale = 0;
+      for (let c = 0; c < m; c++) scale += Ht[c * k + t];
+      if (scale === 0) scale = 1;
+      for (let c = 0; c < m; c++) loadings[t * m + c] = Ht[c * k + t] / scale;
+      for (let i = 0; i < n; i++) W[i * k + t] *= scale;
+    }
+    return {weights: W, loadings, iterations, converged: first === 0 || ratio <= tol};
   }
 
-  // Nonnegative least squares onto the saved loadings H: min ||x - Hᵀw|| with w ≥ 0. With five
-  // factors, every support is tried: the best feasible unconstrained fit on a support is optimal.
-  function makeProjector() {
-    const gram = Array.from({length: N_FACTORS}, (_, i) => Array.from({length: N_FACTORS}, (_, j) => {
-      let sum = 0;
-      for (let m = 0; m < N_MOTIFS; m++) sum += loadings[i * N_MOTIFS + m] * loadings[j * N_MOTIFS + m];
-      return sum;
-    }));
-    const supports = [];
-    for (let mask = 1; mask < 1 << N_FACTORS; mask++) {
-      const factors = [...Array(N_FACTORS).keys()].filter(f => mask >> f & 1);
-      supports.push({factors, inverse: invert(factors.map(i => factors.map(j => gram[i][j])))});
-    }
-    return projection => {
-      const weights = new Array(N_FACTORS).fill(0);
-      let best = 0;
-      for (const {factors, inverse} of supports) {
-        const fit = inverse.map(row => row.reduce((sum, v, j) => sum + v * projection[factors[j]], 0));
-        if (fit.some(v => v <= 0)) continue;
-        // On a support's optimum the residual drops by projection·w, which is maximised here.
-        const gain = fit.reduce((sum, v, j) => sum + v * projection[factors[j]], 0);
-        if (gain > best) { best = gain; weights.fill(0); factors.forEach((f, j) => { weights[f] = fit[j]; }); }
-      }
-      return weights;
-    };
-  }
+  const NMF_WORKER = `${fitNmf}
+  onmessage = ({data: d}) => {
+    const result = fitNmf(d.matrix, d.settings, fraction => postMessage({type: 'progress', fraction}));
+    postMessage({type: 'done', ...result}, [result.weights.buffer, result.loadings.buffer]);
+  };`;
 
   // Leaf order of scipy dendrogram(linkage(points, "ward")): nearest-neighbour chain, merges
   // sorted by height, relabelled with union-find, then a left-to-right leaf walk.
@@ -362,23 +540,27 @@
         throw new Error(`${bad.toLocaleString()} sequence(s) have no ${bases} bases, so ${id === 'at_skew' ? 'AT' : 'GC'} skew is undefined.`);
       }
     });
-    const progress = {motifs: 0, epoch: 0, epochs: 0};
+    const progress = {motifs: 0, factors: 0, epoch: 0, epochs: 0};
     const report = () => onProgress({...progress});
-    let scan, coords;
+    let fit, coords;
     try {
-      [scan, coords] = await Promise.all([
-        scanMotifs(codes, starts, fraction => { progress.motifs = fraction; report(); }),
+      [fit, coords] = await Promise.all([
+        // The factors are fitted to both datasets together once the motif scan is done.
+        scanMotifs(codes, starts, fraction => { progress.motifs = fraction; report(); }).then(({matrix, totals}) => {
+          const unmatched = totals.reduce((count, v) => count + !v, 0);
+          if (unmatched) throw new Error(`${unmatched.toLocaleString()} sequence(s) have no motif matches, so their motif composition is undefined.`);
+          return startWorker(NMF_WORKER, {matrix, settings: resources.nmf}, ({fraction}) => { progress.factors = fraction; report(); });
+        }),
         embedKmers(kmers, n, (epoch, epochs) => { progress.epoch = epoch; progress.epochs = epochs; report(); }),
       ]);
     } finally { stopWorkers(); }
-    const unmatched = scan.totals.reduce((count, v) => count + !v, 0);
-    if (unmatched) throw new Error(`${unmatched.toLocaleString()} sequence(s) have no motif matches, so their motif composition is undefined.`);
-    const project = makeProjector(), weights = new Float64Array(n * N_FACTORS), composition = [];
+    const {weights} = fit, composition = [];
     for (let i = 0; i < n; i++) {
-      const w = project(scan.projection.subarray(i * N_FACTORS, (i + 1) * N_FACTORS)), total = w.reduce((a, b) => a + b, 0);
-      weights.set(w, i * N_FACTORS);
+      const w = Array.from(weights.subarray(i * N_FACTORS, (i + 1) * N_FACTORS)), total = w.reduce((a, b) => a + b, 0);
       composition.push(w.map(v => v / total));
     }
+    const empty = composition.reduce((count, w) => count + !w.every(Number.isFinite), 0);
+    if (empty) throw new Error(`${empty.toLocaleString()} sequence(s) have no weight on any motif factor, so their motif composition is undefined.`);
     const rank = new Array(n);
     wardLeafOrder(weights, N_FACTORS).forEach((sequence, position) => { rank[sequence] = position; });
     const features = featureDefinitions(scalars, groups);
@@ -390,11 +572,11 @@
     const rows = order.map(i => [ids[i], groups[i], ...scalars.map(values => values[i]), coords[2 * i], coords[2 * i + 1], composition[i], rank[i]]);
     const {colors, neutralColor, selectedColor, motifColors, alpha, radius, defaultPlot} = defaultPayload;
     return {columns, rows, plots, features, defaultPlot, colors, neutralColor, selectedColor, motifColors,
-      alpha, radius, labels: datasets.map(d => d.label)};
+      alpha, radius, labels: datasets.map(d => d.label), factorFit: {iterations: fit.iterations, converged: fit.converged}};
   }
 
   // Exposed for checking the browser pipeline against the Python outputs.
-  window.featureShiftDynamic = {buildPayload, readSequences, sequenceFeatures, scanMotifs, makeProjector, wardLeafOrder, featureDefinitions};
+  window.featureShiftDynamic = {buildPayload, readSequences, sequenceFeatures, scanMotifs, fitNmf, nmfSettings: resources.nmf, wardLeafOrder, featureDefinitions};
 
   // ---------- Upload panel ----------
   const style = document.createElement('style');
@@ -424,7 +606,7 @@
   panel.className = 'loader card';
   panel.setAttribute('aria-labelledby', 'loader-title');
   panel.innerHTML = `<h2 id="loader-title">Datasets</h2>
-    <p>Upload a CSV with a <code>sequence</code> column for each dataset, or use the provided defaults. Features, motif factors (projected onto the five saved factors) and the k-mer UMAP are recomputed locally; uploaded data never leaves your machine.</p>
+    <p>Upload a CSV with a <code>sequence</code> column for each dataset, or use the provided defaults. Features, motif factors (five factors fitted to both datasets together) and the k-mer UMAP are recomputed locally; uploaded data never leaves your machine.</p>
     <div class="slots"></div>
     <div class="loader-actions">
       <button type="button" id="loader-run" disabled>Generate plots</button>
@@ -521,13 +703,16 @@
     const started = performance.now();
     setStatus('Computing sequence features…');
     try {
-      const payload = await buildPayload(datasetsForRun(), ({motifs, epoch, epochs}) => {
-        progressBar.value = (motifs + (epochs ? epoch / epochs : 0)) / 2;
-        setStatus(`Motif scan ${Math.round(motifs * 100)}% · K-mer UMAP ${epochs ? `epoch ${epoch} of ${epochs}` : 'finding neighbours…'}`);
+      const payload = await buildPayload(datasetsForRun(), ({motifs, factors, epoch, epochs}) => {
+        progressBar.value = (motifs + factors + (epochs ? epoch / epochs : 0)) / 3;
+        const motifStep = motifs < 1 ? `Motif scan ${Math.round(motifs * 100)}%` : factors < 1 ? 'Fitting motif factors…' : 'Motif factors done';
+        setStatus(`${motifStep} · K-mer UMAP ${epochs ? `epoch ${epoch} of ${epochs}` : 'finding neighbours…'}`);
       });
       renderDashboard(payload);
       shownKey = key;
-      setStatus(`Plots generated in ${Math.round((performance.now() - started) / 1000)} s.`);
+      const {iterations, converged} = payload.factorFit;
+      setStatus(`Plots generated in ${Math.round((performance.now() - started) / 1000)} s.` + (converged ? ''
+        : ` The motif factor fit stopped after ${iterations.toLocaleString()} iterations without converging, so the factors are approximate.`));
     } catch (e) {
       setStatus(e.message, true);
     } finally {

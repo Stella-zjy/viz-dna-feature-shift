@@ -56,14 +56,15 @@
   .grid-line {stroke:#EDF0F4;stroke-width:1}
   .brush {fill:#202B38;fill-opacity:.07;stroke:#202B38;stroke-width:1.5;pointer-events:none}
   #selection-summary {font-size:14px;line-height:1.5;margin:0;padding-top:6px;border-top:1px solid #E7EBEF}
-  #selection-source:empty {display:none}
-  #selection-source {font-size:12px;color:#596575;overflow-wrap:anywhere;margin:3px 0 0}
+  /* The selection line keeps its space when empty, so selecting never makes the panel taller. */
+  #selection-source {font-size:12px;line-height:15px;min-height:15px;color:#596575;overflow-wrap:anywhere;margin:3px 0 0}
   .formulas {display:grid;row-gap:14px;margin:4px 0 8px;font-size:12px}
   .formula {display:flex;align-items:center;gap:6px;min-height:20px}
   .formula-name {font-weight:bold;flex:none}
   .formula math {font-size:13px;flex:none}
   .formula-key {font-size:11px;color:#596575;margin:0}
   .formula-intro {font-weight:bold;margin:0;line-height:1.4}
+  .motif-note {margin:0 0 8px;font-size:12px;line-height:1.45;color:#3D4A5A}
   .motif-legend {gap:8px;margin-bottom:14px;font-size:12px}
   .motif-legend .swatch {border-radius:0}
   .mean-row {margin:12px 0;font-size:14px}
@@ -110,7 +111,7 @@
     <div class="controls" role="group" aria-labelledby="selection-title">
       <button type="button" data-mode="x" aria-pressed="false">X band</button>
       <button type="button" data-mode="y" aria-pressed="false">Y band</button>
-      <button type="button" data-mode="box" aria-pressed="true">Box</button>
+      <button type="button" data-mode="box" aria-pressed="false">Box</button>
       <button type="button" id="reset" aria-pressed="true">All sequences</button>
     </div>
     <svg class="plot" id="plot" role="img" aria-labelledby="main-title plot-description">
@@ -121,7 +122,9 @@
     <p id="selection-source"></p>
   </section>
   <section class="motif-panel card" aria-labelledby="motif-title">
-    <div class="motif-header"><h2 id="motif-title">Motif composition (all samples)</h2><div class="legend motif-legend" id="motif-legend"></div></div>
+    <div class="motif-header"><h2 id="motif-title">Motif composition (all samples)</h2>
+      <p class="motif-note">Each factor is a representative vector which weights different motifs to different extents - a different factor distribution is therefore indicative of a different motif distribution.</p>
+      <div class="legend motif-legend" id="motif-legend"></div></div>
     <div><h3>Mean composition</h3><div id="means"></div>
       <div class="percent-axis"><span>0%</span><span>50%</span><span>100%</span></div>
       <table aria-label="Mean motif proportions"><thead><tr><th>Dataset</th><th>F1</th><th>F2</th><th>F3</th><th>F4</th><th>F5</th></tr></thead><tbody id="mean-values"></tbody></table>
@@ -142,7 +145,8 @@ function renderDashboard(data){
   const axes=document.getElementById('axes'),points=document.getElementById('points');
   const names=data.labels,ns='http://www.w3.org/2000/svg';
   const miniPlots=[],violins=[],matrixAxes=[],totals=names.map((_,g)=>data.rows.filter(r=>r[index.dataset]===g).length);
-  let selected=data.plots.find(p=>p.id===data.defaultPlot),mode='box',selectedIds=null;
+  // mode is 'all' or a brush shape ('x', 'y', 'box'); exactly one of the four buttons is pressed.
+  let selected=data.plots.find(p=>p.id===data.defaultPlot),mode='all',selectedIds=null;
   let bounds=null,selectionSource='',drag=null,position=null,selectionFrame=0;
   function node(tag,attrs={},text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;return n;}
   function legend(container,labels,colors){labels.forEach((label,i)=>{const item=document.createElement('span'),swatch=document.createElement('i');swatch.className='swatch';swatch.style.backgroundColor=colors[i];item.append(swatch,label);container.append(item);});}
@@ -260,7 +264,7 @@ function renderDashboard(data){
     document.getElementById('selection-source').textContent=all?'':`Selection: ${selectionSource}${bounds?'':' (retained)'}`;
   }
   function updateSelection(){
-    document.getElementById('reset').setAttribute('aria-pressed',String(selectedIds===null));
+    document.getElementById('reset').setAttribute('aria-pressed',String(mode==='all'));
     document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
     const brushes=document.getElementById('brushes');brushes.replaceChildren();
     if(bounds&&position){const p=position;brushes.append(node('rect',{x:p.x(bounds[0]),y:p.y(bounds[3]),width:p.x(bounds[1])-p.x(bounds[0]),height:p.y(bounds[2])-p.y(bounds[3]),class:'brush'}));}
@@ -312,7 +316,7 @@ function renderDashboard(data){
     if(selected.id==='kmer_umap'){
       // UMAP coordinates come from one embedding fitted to all sequences together.
       intro+='; the UMAP is fitted to all sequences together';
-      rows=row('UMAP 1, UMAP 2','<span>UMAP of the 256 4-mer frequencies</span>')
+      rows=row('UMAP 1, UMAP 2','<span>UMAP of the 256-dimensional 4-mer frequency vectors</span>')
         +row('4-mer frequency of <i>w</i>',`<math displaystyle="true">${frac('<mtext>count</mtext><mo>(</mo><mi>w</mi><mo>)</mo>','<mi>L</mi><mo>−</mo><mn>3</mn>')}</math>`);
       key='count(<i>w</i>): overlapping occurrences of 4-mer <i>w</i>; <i>L</i>: sequence length (bp)';
     }else{
@@ -323,8 +327,9 @@ function renderDashboard(data){
   }
   function drawMain(){
     drawFormulas();
-    const width=svg.getBoundingClientRect().width,top=15,size=Math.min(280,width-68),left=52+(width-68-size)/2;
-    svg.setAttribute('height',size+top+58);axes.replaceChildren();
+    // Sized so the panel, with its reserved selection line, ends level with the legend still in view.
+    const width=svg.getBoundingClientRect().width,top=11,size=Math.min(270,width-68),left=52+(width-68-size)/2;
+    svg.setAttribute('height',size+top+54);axes.replaceChildren();
     const [xb,yb]=selected.limits,x=v=>left+axisFraction(v,xb)*size,y=v=>top+(1-axisFraction(v,yb))*size;
     position={x,y,left,top,size};
     ticks(xb,selected.x).forEach(v=>{axes.append(node('line',{x1:x(v),x2:x(v),y1:top,y2:top+size,class:'grid-line'}));axes.append(node('text',{x:x(v),y:top+size+20,'text-anchor':'middle'},format(v,selected.x)));});
@@ -355,20 +360,22 @@ function renderDashboard(data){
     if(event.button!==0||drag)return;
     const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top,p=position;
     if(x<p.left||x>p.left+p.size||y<p.top||y>p.top+p.size)return;
-    drag={start:pointer(event),previous:{bounds,selectedIds,selectionSource},id:event.pointerId};svg.setPointerCapture(event.pointerId);event.preventDefault();
+    drag={start:pointer(event),previous:{bounds,selectedIds,selectionSource,mode},id:event.pointerId};svg.setPointerCapture(event.pointerId);event.preventDefault();
+    // Dragging while "All sequences" is on draws a box; a click or cancelled drag restores "All sequences".
+    if(mode==='all')mode='box';
   },{signal});
   svg.addEventListener('pointermove',event=>{if(drag&&event.pointerId===drag.id)applyBrush(pointer(event));},{signal});
   svg.addEventListener('pointerup',event=>{
     if(!drag||event.pointerId!==drag.id)return;
     const end=pointer(event),dx=(end[0]-drag.start[0])*position.size,dy=(end[1]-drag.start[1])*position.size;
     const distance=mode==='x'?Math.abs(dx):mode==='y'?Math.abs(dy):Math.hypot(dx,dy);
-    if(distance<4)({bounds,selectedIds,selectionSource}=drag.previous);else applyBrush(end);
+    if(distance<4)({bounds,selectedIds,selectionSource,mode}=drag.previous);else applyBrush(end);
     drag=null;svg.releasePointerCapture(event.pointerId);updateSelection();
   },{signal});
-  svg.addEventListener('pointercancel',()=>{if(drag){({bounds,selectedIds,selectionSource}=drag.previous);drag=null;updateSelection();}},{signal});
+  svg.addEventListener('pointercancel',()=>{if(drag){({bounds,selectedIds,selectionSource,mode}=drag.previous);drag=null;updateSelection();}},{signal});
   select.addEventListener('change',()=>choosePlot(data.plots.find(p=>p.id===select.value)),{signal});
   document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{if(mode!==button.dataset.mode){mode=button.dataset.mode;bounds=null;updateSelection();}},{signal}));
-  document.getElementById('reset').addEventListener('click',()=>{selectedIds=null;bounds=null;selectionSource='';updateSelection();},{signal});
+  document.getElementById('reset').addEventListener('click',()=>{mode='all';selectedIds=null;bounds=null;selectionSource='';updateSelection();},{signal});
   // Size the matrix so the overview card ends level with the main panel beside it.
   function fitMatrix(){
     const overview=document.querySelector('.overview'),panel=document.querySelector('.main-panel');
